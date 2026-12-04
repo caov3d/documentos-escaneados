@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>Documentos escaneados · Sintralimenticia</title>
+<meta name="theme-color" content="#141414">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icono-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Escanear">
+<style>
+  :root{--negro:#141414;--rojo:#d7263d;--amarillo:#ffc400;--gris:#b8b2ad;--linea:#3a3533;--panel:#1e1b1a;--verde:#3ddc84;
+    --display:"Big Shoulders Display","Arial Narrow",Impact,sans-serif;
+    --body:system-ui,-apple-system,"Segoe UI",Roboto,"Atkinson Hyperlegible",sans-serif;color-scheme:dark}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;background:var(--negro);color:#fff;font-family:var(--body);font-size:18px;line-height:1.4}
+  main{max-width:560px;margin:0 auto;padding:16px 16px calc(40px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:16px}
+  header{display:flex;align-items:center;gap:12px}
+  header img{width:40px;height:auto;border-radius:4px;background:#fff}
+  header .t{display:flex;flex-direction:column;line-height:1.1;flex:1}
+  header strong{font-family:var(--display);font-weight:900;font-size:26px;text-transform:uppercase;letter-spacing:.02em}
+  header span{font-size:13px;color:var(--gris)}
+  .linkchico{background:none;border:0;color:var(--gris);font:inherit;font-size:14px;text-decoration:underline;padding:8px;cursor:pointer}
+  .prueba{background:var(--amarillo);color:#141414;font-weight:800;font-size:14px;text-align:center;padding:6px 10px;border-radius:6px}
+  .pend{background:var(--panel);border:2px solid var(--amarillo);border-radius:10px;padding:12px 14px;display:flex;gap:10px;align-items:center;justify-content:space-between;font-size:16px}
+  .pend button{flex:none;font-size:18px;padding:10px 14px}
+  h1{font-family:var(--display);font-weight:900;font-size:44px;line-height:.95;margin:0;text-transform:uppercase}
+  h1 em{font-style:normal;color:var(--rojo)}
+  p{margin:0}
+  .ayuda{font-size:15px;color:var(--gris)}
+  .chips{display:flex;flex-wrap:wrap;gap:8px}
+  .chip{background:var(--panel);border:2px solid var(--linea);border-radius:20px;padding:6px 12px;font-size:14px;color:#fff;font-family:inherit;cursor:pointer}
+  .chip b{color:var(--amarillo);font-weight:700}
+  .grande{display:flex;flex-direction:column;gap:10px}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .op{font:inherit;font-weight:700;font-size:18px;text-align:left;color:#fff;background:var(--panel);border:2px solid var(--linea);border-radius:10px;padding:14px;min-height:64px;cursor:pointer;display:flex;align-items:center}
+  .op:active,.op.sel{background:var(--rojo);border-color:var(--rojo)}
+  .op.gr{font-family:var(--display);font-size:30px;font-weight:900;text-transform:uppercase;min-height:78px;line-height:1}
+  .op.gris{font-weight:400;color:var(--gris);border-style:dashed}
+  button.p,a.p{font:inherit;font-family:var(--display);font-size:30px;font-weight:900;text-transform:uppercase;letter-spacing:.02em;padding:14px;border:0;border-radius:10px;background:var(--rojo);color:#fff;cursor:pointer;text-align:center;text-decoration:none;display:block;width:100%}
+  button.p:disabled{opacity:.45;cursor:not-allowed}
+  button:focus-visible,label:focus-within,input:focus-visible{outline:3px solid var(--amarillo);outline-offset:2px}
+  input[type=text],input[type=tel],input[type=date]{font:inherit;font-size:22px;padding:14px;border:2px solid var(--linea);background:var(--panel);color:#fff;border-radius:10px;width:100%}
+  input.cod{font-family:ui-monospace,Menlo,monospace;letter-spacing:.3em;text-transform:uppercase;text-align:center;font-size:30px}
+  .campo{display:flex;flex-direction:column;gap:6px;font-weight:700}
+  .error{color:var(--amarillo);font-weight:700;min-height:1.4em}
+  .fotos-btn{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .foto-b{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;text-align:center;background:var(--panel);border:2px solid var(--rojo);border-radius:10px;padding:16px 8px;font-weight:800;font-size:17px;cursor:pointer;min-height:92px}
+  .foto-b svg{width:30px;height:30px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  .foto-b input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+  .hojas{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+  .hoja{position:relative;background:var(--panel);border:2px solid var(--linea);border-radius:8px;overflow:hidden}
+  .hoja .im{aspect-ratio:3/4;display:grid;place-items:center;overflow:hidden;cursor:zoom-in}
+  .hoja img{max-width:100%;max-height:100%;transition:transform .15s}
+  .hoja .n{position:absolute;left:4px;top:4px;background:var(--rojo);border-radius:10px;font-size:13px;font-weight:800;min-width:24px;text-align:center;padding:1px 6px}
+  .hoja .bs{display:flex}
+  .hoja .bs button{flex:1;background:#2a2625;border:0;border-top:1px solid var(--linea);color:#fff;font-size:18px;padding:9px 0;cursor:pointer}
+  .hoja .bs button:disabled{opacity:.25}
+  .hoja .bs button.x{color:var(--amarillo)}
+  .opcion{display:flex;gap:12px;align-items:flex-start;font-size:16px}
+  .opcion input{width:24px;height:24px;flex:none;margin-top:1px;accent-color:var(--rojo)}
+  .listo{display:flex;flex-direction:column;gap:14px}
+  .listo .ok{width:84px;height:84px;border-radius:50%;background:var(--verde);display:grid;place-items:center}
+  .listo .ok svg{width:48px;height:48px;stroke:#141414;stroke-width:4;fill:none;stroke-linecap:round;stroke-linejoin:round}
+  .caja{background:var(--panel);border:2px solid var(--linea);border-radius:10px;padding:14px;word-break:break-word;font-size:16px}
+  .caja small{display:block;color:var(--gris);font-size:13px}
+  .visor{position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:9;display:flex;align-items:center;justify-content:center;padding:12px}
+  .visor img{max-width:100%;max-height:100%}
+  .visor button{position:absolute;top:calc(8px + env(safe-area-inset-top));right:8px;font-size:26px;background:var(--rojo);color:#fff;border:0;border-radius:8px;padding:6px 14px}
+  .progreso{height:8px;background:var(--panel);border-radius:4px;overflow:hidden}
+  .progreso i{display:block;height:100%;width:0;background:var(--rojo);transition:width .2s}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <img src="logo.jpg" alt="Sintralimenticia">
+    <div class="t"><strong>Documentos escaneados</strong><span id="quien">Sintralimenticia</span></div>
+    <button class="linkchico" id="btnSalir" hidden>Salir</button>
+  </header>
+  <div class="prueba" id="avisoPrueba" hidden>MODO PRUEBA · los documentos van a una carpeta de ensayo</div>
+  <div class="pend" id="pend" hidden><span id="pendTxt"></span><button class="p" id="btnPend">Enviar</button></div>
+
+  <!-- 0. Código -->
+  <section class="grande" id="v-codigo" hidden>
+    <h1>Código <em>personal</em></h1>
+    <p class="ayuda">Lo entrega la junta. Se escribe una sola vez en este teléfono.</p>
+    <label class="campo">Código de 6 letras o números
+      <input class="cod" id="codigo" type="text" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" inputmode="text">
+    </label>
+    <p class="error" id="errCodigo"></p>
+    <button class="p" id="btnEntrar">Entrar</button>
+  </section>
+
+  <!-- 1. Empresa -->
+  <section class="grande" id="v-empresa" hidden>
+    <h1>¿De qué <em>empresa</em> es?</h1>
+    <div class="grande" id="listaEmpresas"></div>
+  </section>
+
+  <!-- 2. Tipo -->
+  <section class="grande" id="v-tipo" hidden>
+    <div class="chips" id="chips2"></div>
+    <h1>¿Qué <em>documento</em> es?</h1>
+    <div class="grid" id="listaTipos"></div>
+  </section>
+
+  <!-- 3. Trabajador -->
+  <section class="grande" id="v-trabajador" hidden>
+    <div class="chips" id="chips3"></div>
+    <h1>¿De qué <em>trabajador</em>?</h1>
+    <input type="text" id="buscaTrab" placeholder="Buscar en la lista" autocomplete="off" spellcheck="false">
+    <p class="ayuda" id="ayudaTrab"></p>
+    <div class="grande" id="listaTrab"></div>
+  </section>
+
+  <!-- 4. Fotos -->
+  <section class="grande" id="v-fotos" hidden>
+    <div class="chips" id="chips4"></div>
+    <h1>Las <em>hojas</em></h1>
+    <label class="campo">Fecha del documento
+      <input type="date" id="fecha">
+    </label>
+    <div class="fotos-btn">
+      <label class="foto-b">
+        <svg viewBox="0 0 24 24"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.5"/></svg>
+        <span id="txtCamara">Tomar foto</span>
+        <input type="file" accept="image/*" capture="environment" id="inCamara">
+      </label>
+      <label class="foto-b">
+        <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-8 9"/></svg>
+        <span>Elegir de la galería</span>
+        <input type="file" accept="image/*" multiple id="inGaleria">
+      </label>
+    </div>
+    <div class="hojas" id="hojas"></div>
+    <label class="opcion"><input type="checkbox" id="mejorar" checked><span>Aclarar y dar contraste (recomendado para hojas escritas)</span></label>
+    <div class="progreso" id="barra" hidden><i></i></div>
+    <p class="ayuda" id="estado"></p>
+    <p class="error" id="errEnvio"></p>
+    <button class="p" id="btnEnviar" disabled>Enviar documento</button>
+  </section>
+
+  <!-- 5. Listo -->
+  <section class="listo" id="v-listo" hidden>
+    <div class="ok"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+    <h1>Documento <em>guardado</em></h1>
+    <div class="caja"><small>Carpeta</small><span id="okCarpeta"></span></div>
+    <div class="caja"><small>Archivo</small><span id="okArchivo"></span></div>
+    <button class="p" id="btnOtro">Escanear otro documento</button>
+  </section>
+</main>
+<div class="visor" id="visor" hidden><button id="cierraVisor" aria-label="Cerrar">✕</button><img id="visorImg" alt=""></div>
+
+<script src="config.js"></script>
+<script>
+(function () {
+'use strict';
+var $ = function (id) { return document.getElementById(id); };
+var LS_CODIGO = 'docs-escaneados-codigo', LS_LISTAS = 'docs-escaneados-listas';
+var SIN_NOMBRE = 'Por confirmar';
+var S = { codigo: '', persona: '', listas: null, empresa: '', tipo: null, trabajador: '', fotos: [], enviando: false };
+var nFoto = 0;
+
+// ───────── red ─────────
+function enviarUnaVez(datos, ms) {
+  var ctrl = window.AbortController ? new AbortController() : null;
+  var reloj = ctrl ? setTimeout(function () { ctrl.abort(); }, ms) : null;
+  return fetch(ENDPOINT, {
+    method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify(datos), credentials: 'omit', redirect: 'follow', signal: ctrl ? ctrl.signal : undefined
+  }).then(function (r) { return r.json(); })
+    .finally(function () { if (reloj) clearTimeout(reloj); });
+}
+function enviar(datos, ms, avisar) {
+  var esperas = [0, 2500, 5000], i = 0;
+  function intento() {
+    return enviarUnaVez(datos, ms).catch(function (e) {
+      i++; if (i >= esperas.length) throw e;
+      if (avisar) avisar(i);
+      return new Promise(function (ok) { setTimeout(ok, esperas[i]); }).then(intento);
+    });
+  }
+  return intento();
+}
+function nuevoId() {
+  try { return crypto.randomUUID(); } catch (e) {}
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
+}
+
+// ───────── pendientes (si falla la señal el documento queda en el teléfono) ─────────
+function idb() {
+  return new Promise(function (ok, no) {
+    if (!window.indexedDB) return no(new Error('sin idb'));
+    var r = indexedDB.open('docs-escaneados', 1);
+    r.onupgradeneeded = function () { r.result.createObjectStore('pend', { keyPath: 'id' }); };
+    r.onsuccess = function () { ok(r.result); };
+    r.onerror = function () { no(r.error); };
+  });
+}
+function idbOp(modo, fn) {
+  return idb().then(function (db) {
+    return new Promise(function (ok, no) {
+      var t = db.transaction('pend', modo), st = t.objectStore('pend'), r = fn(st);
+      t.oncomplete = function () { ok(r && r.result); };
+      t.onerror = function () { no(t.error); };
+    });
+  });
+}
+function guardarPend(d) { return idbOp('readwrite', function (st) { return st.put(d); }).catch(function () {}); }
+function borrarPend(id) { return idbOp('readwrite', function (st) { return st.delete(id); }).catch(function () {}); }
+function todosPend() { return idbOp('readonly', function (st) { return st.getAll(); }).then(function (x) { return x || []; }).catch(function () { return []; }); }
+
+function mostrarPend() {
+  todosPend().then(function (l) {
+    $('pend').hidden = !l.length;
+    if (l.length) $('pendTxt').textContent = l.length === 1 ? '1 documento sin enviar (quedó en este teléfono)' : l.length + ' documentos sin enviar (quedaron en este teléfono)';
+  });
+}
+function reenviarPend() {
+  var b = $('btnPend'); b.disabled = true; b.textContent = 'Enviando…';
+  todosPend().then(function (l) {
+    return l.reduce(function (p, d) {
+      return p.then(function () {
+        return enviarUnaVez(d, 90000).then(function (r) { if (r && r.ok) return borrarPend(d.id); }).catch(function () {});
+      });
+    }, Promise.resolve());
+  }).then(function () { b.disabled = false; b.textContent = 'Enviar'; mostrarPend(); });
+}
+
+// ───────── pasos ─────────
+var PASOS = ['codigo', 'empresa', 'tipo', 'trabajador', 'fotos', 'listo'];
+function ir(p) {
+  PASOS.forEach(function (x) { $('v-' + x).hidden = x !== p; });
+  window.scrollTo(0, 0);
+  if (p === 'tipo') chips('chips2', ['empresa']);
+  if (p === 'trabajador') { chips('chips3', ['empresa', 'tipo']); $('buscaTrab').value = ''; pintarTrab(); }
+  if (p === 'fotos') { chips('chips4', ['empresa', 'tipo', 'trabajador']); pintarHojas(); }
+  $('btnSalir').hidden = !S.codigo;
+  $('quien').textContent = S.persona ? 'Sesión: ' + S.persona : 'Sintralimenticia';
+}
+function chips(id, cuales) {
+  var box = $(id); box.innerHTML = '';
+  var info = { empresa: [S.empresa, 'empresa'], tipo: [S.tipo && S.tipo.n, 'tipo'], trabajador: [S.tipo && S.tipo.t === 'SI' && S.trabajador, 'trabajador'] };
+  cuales.forEach(function (k) {
+    var v = info[k][0]; if (!v) return;
+    var b = document.createElement('button'); b.className = 'chip'; b.type = 'button';
+    b.innerHTML = '<b>' + { empresa: 'Empresa', tipo: 'Tipo', trabajador: 'Trabajador' }[k] + ':</b> ' + esc(v) + ' ✎';
+    b.onclick = function () { ir(k === 'tipo' ? 'tipo' : k === 'trabajador' ? 'trabajador' : 'empresa'); };
+    box.appendChild(b);
+  });
+}
+function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+
+function boton(txt, clase, fn) {
+  var b = document.createElement('button'); b.type = 'button'; b.className = clase; b.textContent = txt; b.onclick = fn; return b;
+}
+
+function pintarListas() {
+  var le = $('listaEmpresas'); le.innerHTML = '';
+  S.listas.empresas.forEach(function (e) {
+    le.appendChild(boton(e, 'op gr' + (e === S.empresa ? ' sel' : ''), function () { S.empresa = e; ir('tipo'); }));
+  });
+  var lt = $('listaTipos'); lt.innerHTML = '';
+  S.listas.tipos.forEach(function (t) {
+    lt.appendChild(boton(t.n, 'op' + (S.tipo && t.n === S.tipo.n ? ' sel' : ''), function () {
+      S.tipo = t; if (t.t !== 'SI') S.trabajador = '';
+      ir(t.t === 'SI' ? 'trabajador' : 'fotos');
+    }));
+  });
+}
+
+function pintarTrab() {
+  var q = $('buscaTrab').value.trim().toLowerCase(), box = $('listaTrab'); box.innerHTML = '';
+  var todos = S.listas.trabajadores.slice().sort(function (a, b) { return a.localeCompare(b, 'es'); });
+  var res = todos.filter(function (n) { return !q || n.toLowerCase().indexOf(q) >= 0; });
+  $('ayudaTrab').textContent = todos.length ? (res.length > 40 ? 'Hay ' + res.length + ' coincidencias. Escribir parte del nombre para acortar.' : '') : 'La lista de trabajadores está vacía. Usar "No está en la lista"; la junta lo revisa.';
+  res.slice(0, 40).forEach(function (n) {
+    box.appendChild(boton(n, 'op', function () { S.trabajador = n; ir('fotos'); }));
+  });
+  box.appendChild(boton('No está en la lista', 'op gris', function () { S.trabajador = SIN_NOMBRE; ir('fotos'); }));
+}
+
+// ───────── fotos ─────────
+function hoyTxt() { var d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); }
+
+function agregarArchivos(files) {
+  var n = 0;
+  Array.prototype.forEach.call(files, function (f) {
+    if (!/^image\//.test(f.type) && !/\.(jpe?g|png|heic|heif|webp)$/i.test(f.name)) return;
+    if (S.fotos.length >= 40) return;
+    S.fotos.push({ id: ++nFoto, file: f, url: URL.createObjectURL(f), rot: 0 }); n++;
+  });
+  pintarHojas();
+  $('errEnvio').textContent = n ? '' : 'No se pudo leer esa imagen.';
+}
+
+function pintarHojas() {
+  var box = $('hojas'); box.innerHTML = '';
+  S.fotos.forEach(function (f, i) {
+    var d = document.createElement('div'); d.className = 'hoja';
+    var im = document.createElement('div'); im.className = 'im';
+    var img = document.createElement('img'); img.src = f.url; img.alt = 'Hoja ' + (i + 1); img.style.transform = 'rotate(' + f.rot + 'deg)';
+    if (f.rot % 180) { img.style.maxWidth = '133%'; img.style.maxHeight = '75%'; }
+    im.appendChild(img); im.onclick = function () { $('visorImg').src = f.url; $('visorImg').style.transform = 'rotate(' + f.rot + 'deg)'; $('visor').hidden = false; };
+    var n = document.createElement('span'); n.className = 'n'; n.textContent = i + 1;
+    var bs = document.createElement('div'); bs.className = 'bs';
+    var izq = boton('‹', '', function () { mover(i, -1); }); izq.disabled = i === 0; izq.setAttribute('aria-label', 'Mover antes');
+    var rot = boton('⟳', '', function () { f.rot = (f.rot + 90) % 360; pintarHojas(); }); rot.setAttribute('aria-label', 'Girar');
+    var der = boton('›', '', function () { mover(i, 1); }); der.disabled = i === S.fotos.length - 1; der.setAttribute('aria-label', 'Mover después');
+    var x = boton('✕', 'x', function () { URL.revokeObjectURL(f.url); S.fotos.splice(i, 1); pintarHojas(); }); x.setAttribute('aria-label', 'Quitar');
+    [izq, rot, der, x].forEach(function (b) { bs.appendChild(b); });
+    d.appendChild(im); d.appendChild(n); d.appendChild(bs); box.appendChild(d);
+  });
+  var k = S.fotos.length;
+  $('txtCamara').textContent = k ? 'Tomar otra hoja' : 'Tomar foto';
+  $('btnEnviar').disabled = !k || S.enviando;
+  $('btnEnviar').textContent = k ? 'Enviar documento (' + k + (k === 1 ? ' hoja)' : ' hojas)') : 'Enviar documento';
+}
+function mover(i, d) { var j = i + d; if (j < 0 || j >= S.fotos.length) return; var t = S.fotos[i]; S.fotos[i] = S.fotos[j]; S.fotos[j] = t; pintarHojas(); }
+
+// ───────── armar el PDF ─────────
+function cargarImg(url) {
+  return new Promise(function (ok, no) {
+    var im = new Image();
+    im.onload = function () { ok(im); };
+    im.onerror = function () { no(new Error('No se pudo abrir una de las imágenes.')); };
+    im.src = url;
+  });
+}
+function leerBuffer(blob) {
+  if (blob.arrayBuffer) return blob.arrayBuffer();
+  return new Promise(function (ok, no) { var r = new FileReader(); r.onload = function () { ok(r.result); }; r.onerror = no; r.readAsArrayBuffer(blob); });
+}
+function aclarar(x, w, h) {
+  var im = x.getImageData(0, 0, w, h), d = im.data, hist = new Uint32Array(256), i, l;
+  for (i = 0; i < d.length; i += 4) hist[((d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000) | 0]++;
+  var total = w * h, acc = 0, lo = 0, hi = 255;
+  for (l = 0; l < 256; l++) { acc += hist[l]; if (acc >= total * 0.01) { lo = l; break; } }
+  acc = 0;
+  for (l = 255; l >= 0; l--) { acc += hist[l]; if (acc >= total * 0.25) { hi = l; break; } }
+  if (hi - lo < 60) return; // foto muy pareja: no tocar
+  if (hi < lo + 90) hi = Math.min(255, lo + 90);
+  var lut = new Uint8ClampedArray(256), k = 255 / (hi - lo);
+  for (l = 0; l < 256; l++) lut[l] = (l - lo) * k;
+  for (i = 0; i < d.length; i += 4) { d[i] = lut[d[i]]; d[i + 1] = lut[d[i + 1]]; d[i + 2] = lut[d[i + 2]]; }
+  x.putImageData(im, 0, 0);
+}
+function hojaAJpeg(f, lado, calidad, mejorar) {
+  return cargarImg(f.url).then(function (img) {
+    var w = img.naturalWidth, h = img.naturalHeight, k = Math.min(1, lado / Math.max(w, h));
+    var cw = Math.max(1, Math.round(w * k)), ch = Math.max(1, Math.round(h * k)), giro = f.rot % 360, cambia = giro === 90 || giro === 270;
+    var c = document.createElement('canvas'); c.width = cambia ? ch : cw; c.height = cambia ? cw : ch;
+    var x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+    x.translate(c.width / 2, c.height / 2); x.rotate(giro * Math.PI / 180); x.drawImage(img, -cw / 2, -ch / 2, cw, ch);
+    x.setTransform(1, 0, 0, 1, 0, 0);
+    if (mejorar) aclarar(x, c.width, c.height);
+    return new Promise(function (ok, no) {
+      c.toBlob(function (b) {
+        if (!b) return no(new Error('No se pudo preparar una hoja.'));
+        leerBuffer(b).then(function (buf) { ok({ w: c.width, h: c.height, bytes: new Uint8Array(buf) }); }, no);
+      }, 'image/jpeg', calidad);
+    });
+  });
+}
+// PDF mínimo: una hoja por foto (JPEG incrustado), tamaño proporcional al lado largo de una A4.
+function armarPdf(paginas) {
+  var enc = new TextEncoder(), partes = [], largo = 0, offs = [];
+  function add(x) { var b = typeof x === 'string' ? enc.encode(x) : x; partes.push(b); largo += b.length; }
+  function obj(n, fn) { offs[n] = largo; add(n + ' 0 obj\n'); fn(); add('\nendobj\n'); }
+  add('%PDF-1.4\n'); add(new Uint8Array([0x25, 0xE2, 0xE3, 0xCF, 0xD3, 0x0A]));
+  var kids = paginas.map(function (p, i) { return (3 + 3 * i) + ' 0 R'; }).join(' ');
+  obj(1, function () { add('<< /Type /Catalog /Pages 2 0 R >>'); });
+  obj(2, function () { add('<< /Type /Pages /Kids [' + kids + '] /Count ' + paginas.length + ' >>'); });
+  paginas.forEach(function (p, i) {
+    var k = 842 / Math.max(p.w, p.h), W = (p.w * k).toFixed(2), H = (p.h * k).toFixed(2), n = 3 + 3 * i;
+    obj(n, function () { add('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + W + ' ' + H + '] /Resources << /XObject << /Im0 ' + (n + 2) + ' 0 R >> >> /Contents ' + (n + 1) + ' 0 R >>'); });
+    var cont = 'q ' + W + ' 0 0 ' + H + ' 0 0 cm /Im0 Do Q';
+    obj(n + 1, function () { add('<< /Length ' + cont.length + ' >>\nstream\n' + cont + '\nendstream'); });
+    obj(n + 2, function () {
+      add('<< /Type /XObject /Subtype /Image /Width ' + p.w + ' /Height ' + p.h + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + p.bytes.length + ' >>\nstream\n');
+      add(p.bytes); add('\nendstream');
+    });
+  });
+  var total = 3 + 3 * paginas.length, xref = largo;
+  var t = 'xref\n0 ' + total + '\n0000000000 65535 f \n';
+  for (var n = 1; n < total; n++) t += ('0000000000' + offs[n]).slice(-10) + ' 00000 n \n';
+  t += 'trailer\n<< /Size ' + total + ' /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF\n';
+  add(t);
+  return new Blob(partes, { type: 'application/pdf' });
+}
+function aBase64(blob) {
+  return new Promise(function (ok, no) {
+    var r = new FileReader();
+    r.onload = function () { ok(String(r.result).split(',')[1]); };
+    r.onerror = no; r.readAsDataURL(blob);
+  });
+}
+
+function progreso(p, txt) { $('barra').hidden = false; $('barra').firstElementChild.style.width = Math.round(p * 100) + '%'; $('estado').textContent = txt || ''; }
+
+// Prueba tamaños cada vez más chicos hasta que el PDF pese menos del tope.
+function construirPdf() {
+  var ajustes = [[1800, 0.78], [1500, 0.66], [1200, 0.55]], mejorar = $('mejorar').checked, TOPE = 8.5 * 1024 * 1024;
+  function intento(a) {
+    var hechas = [];
+    return S.fotos.reduce(function (p, f, i) {
+      return p.then(function () {
+        progreso((i / S.fotos.length) * 0.6, 'Preparando hoja ' + (i + 1) + ' de ' + S.fotos.length + '…');
+        return hojaAJpeg(f, ajustes[a][0], ajustes[a][1], mejorar).then(function (j) { hechas.push(j); });
+      });
+    }, Promise.resolve()).then(function () {
+      var pdf = armarPdf(hechas);
+      if (pdf.size > TOPE && a < ajustes.length - 1) return intento(a + 1);
+      return pdf;
+    });
+  }
+  return intento(0);
+}
+
+function enviarDocumento() {
+  if (S.enviando || !S.fotos.length) return;
+  var fecha = $('fecha').value;
+  $('errEnvio').textContent = '';
+  if (!fecha) { $('errEnvio').textContent = 'Falta la fecha del documento.'; return; }
+  if (fecha > hoyTxt()) { $('errEnvio').textContent = 'La fecha no puede ser futura.'; return; }
+  S.enviando = true; $('btnEnviar').disabled = true; $('btnEnviar').textContent = 'Enviando…';
+  var paginas = S.fotos.length, datos;
+  construirPdf().then(function (pdf) {
+    progreso(0.7, 'Enviando…');
+    return aBase64(pdf);
+  }).then(function (b64) {
+    datos = { accion: 'subir', codigo: S.codigo, id: nuevoId(), empresa: S.empresa, tipo: S.tipo.n, trabajador: S.trabajador, fecha: fecha, paginas: paginas, pdf: b64 };
+    return enviar(datos, 90000, function (n) { progreso(0.8, 'La señal falló. Reintentando (' + n + ')…'); })
+      .then(function (r) { return r; }, function () { return { sinRed: true }; });
+  }).then(function (r) {
+    S.enviando = false;
+    if (r.sinRed) {
+      guardarPend(datos).then(function () { mostrarPend(); });
+      $('barra').hidden = true; $('estado').textContent = '';
+      $('errEnvio').textContent = 'No hubo señal. El documento quedó guardado en este teléfono: tocar "Enviar" en el aviso de arriba cuando haya señal.';
+      pintarHojas(); return;
+    }
+    if (!r.ok) {
+      $('barra').hidden = true; $('estado').textContent = '';
+      if (r.codigo_malo) { cerrarSesion(); $('errCodigo').textContent = 'El código ya no es válido. Pedir uno nuevo a la junta.'; return; }
+      $('errEnvio').textContent = r.error || 'No se pudo guardar. Intentar de nuevo.'; pintarHojas(); return;
+    }
+    $('barra').hidden = true; $('estado').textContent = '';
+    $('okCarpeta').textContent = r.carpeta || '(ya estaba guardado)';
+    $('okArchivo').textContent = r.nombre || '';
+    ir('listo');
+  }).catch(function (e) {
+    S.enviando = false; $('barra').hidden = true; $('estado').textContent = '';
+    $('errEnvio').textContent = (e && e.message) || 'Algo falló preparando las hojas.'; pintarHojas();
+  });
+}
+
+function nuevoDocumento() {
+  S.fotos.forEach(function (f) { URL.revokeObjectURL(f.url); });
+  S.fotos = []; S.tipo = null; S.trabajador = ''; $('errEnvio').textContent = '';
+  $('fecha').value = hoyTxt(); pintarListas(); ir('empresa');
+}
+
+// ───────── sesión ─────────
+function guardarListas(r) {
+  S.listas = { empresas: r.empresas, tipos: r.tipos, trabajadores: r.trabajadores }; S.persona = r.persona;
+  try { localStorage.setItem(LS_LISTAS, JSON.stringify({ c: S.codigo, p: r.persona, l: S.listas })); } catch (e) {}
+}
+function entrar(codigo, silencioso) {
+  codigo = codigo.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (codigo.length !== 6) { $('errCodigo').textContent = 'El código tiene 6 letras o números.'; return; }
+  $('errCodigo').textContent = ''; $('btnEntrar').disabled = true;
+  S.codigo = codigo;
+  enviar({ accion: 'listas', codigo: codigo }, 25000).then(function (r) {
+    $('btnEntrar').disabled = false;
+    if (!r.ok) { cerrarSesion(); if (!silencioso || r.codigo_malo) $('errCodigo').textContent = r.codigo_malo ? 'Código no válido.' : (r.error || 'No se pudo entrar.'); return; }
+    try { localStorage.setItem(LS_CODIGO, codigo); } catch (e) {}
+    guardarListas(r); pintarListas(); ir('empresa');
+  }, function () {
+    $('btnEntrar').disabled = false;
+    // sin señal: se usa la última lista guardada en este teléfono
+    var c = null; try { c = JSON.parse(localStorage.getItem(LS_LISTAS) || 'null'); } catch (e) {}
+    if (c && c.c === codigo) { S.listas = c.l; S.persona = c.p; pintarListas(); ir('empresa'); }
+    else { cerrarSesion(); $('errCodigo').textContent = 'Sin señal. Intentar de nuevo.'; }
+  });
+}
+function cerrarSesion() {
+  S.codigo = ''; S.persona = '';
+  try { localStorage.removeItem(LS_CODIGO); localStorage.removeItem(LS_LISTAS); } catch (e) {}
+  ir('codigo');
+}
+
+// ───────── arranque ─────────
+$('btnEntrar').onclick = function () { entrar($('codigo').value); };
+$('codigo').addEventListener('keydown', function (e) { if (e.key === 'Enter') entrar($('codigo').value); });
+$('btnSalir').onclick = function () { if (confirm('¿Salir de este teléfono? Habrá que escribir el código otra vez.')) cerrarSesion(); };
+$('buscaTrab').addEventListener('input', pintarTrab);
+$('inCamara').addEventListener('change', function (e) { agregarArchivos(e.target.files); e.target.value = ''; });
+$('inGaleria').addEventListener('change', function (e) { agregarArchivos(e.target.files); e.target.value = ''; });
+$('btnEnviar').onclick = enviarDocumento;
+$('btnOtro').onclick = nuevoDocumento;
+$('btnPend').onclick = reenviarPend;
+$('cierraVisor').onclick = function () { $('visor').hidden = true; };
+$('visor').onclick = function (e) { if (e.target === $('visor')) $('visor').hidden = true; };
+window.addEventListener('online', mostrarPend);
+
+$('fecha').value = hoyTxt(); $('fecha').max = hoyTxt();
+if (typeof MODO !== 'undefined' && MODO === 'prueba') $('avisoPrueba').hidden = false;
+mostrarPend();
+var guardado = ''; try { guardado = localStorage.getItem(LS_CODIGO) || ''; } catch (e) {}
+if (guardado) { S.codigo = guardado; $('v-codigo').hidden = true; entrar(guardado, true); } else ir('codigo');
+
+if ('serviceWorker' in navigator && /^(https:|http:\/\/localhost)/.test(location.protocol + '//' + location.host)) {
+  navigator.serviceWorker.register('sw.js').catch(function () {});
+}
+})();
+</script>
+</body>
+</html>
