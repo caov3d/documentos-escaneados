@@ -65,6 +65,8 @@
   .listo{display:flex;flex-direction:column;gap:14px}
   .listo .ok{width:84px;height:84px;border-radius:50%;background:var(--verde);display:grid;place-items:center}
   .listo .ok svg{width:48px;height:48px;stroke:#141414;stroke-width:4;fill:none;stroke-linecap:round;stroke-linejoin:round}
+  button.s{font:inherit;font-weight:800;font-size:18px;padding:14px;border:2px solid var(--linea);border-radius:10px;background:var(--panel);color:#fff;cursor:pointer;width:100%}
+  button.s:active{background:var(--rojo);border-color:var(--rojo)}
   .caja{background:var(--panel);border:2px solid var(--linea);border-radius:10px;padding:14px;word-break:break-word;font-size:16px}
   .caja small{display:block;color:var(--gris);font-size:13px}
   .visor{position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:9;display:flex;align-items:center;justify-content:center;padding:12px}
@@ -142,6 +144,7 @@
     <div class="progreso" id="barra" hidden><i></i></div>
     <p class="ayuda" id="estado"></p>
     <p class="error" id="errEnvio"></p>
+    <button class="s" id="btnCopiaFotos" type="button" hidden>Guardar una copia en mi teléfono</button>
     <button class="p" id="btnEnviar" disabled>Enviar documento</button>
   </section>
 
@@ -151,6 +154,8 @@
     <h1>Documento <em>guardado</em></h1>
     <div class="caja"><small>Carpeta</small><span id="okCarpeta"></span></div>
     <div class="caja"><small>Archivo</small><span id="okArchivo"></span></div>
+    <button class="s" id="btnCopia" type="button">Guardar una copia en mi teléfono</button>
+    <p class="ayuda" id="ayudaCopia">Se abre el menú del teléfono. En iPhone: "Guardar en Archivos". En Android: Drive, Archivos o la opción de guardar.</p>
     <button class="p" id="btnOtro">Escanear otro documento</button>
   </section>
 </main>
@@ -430,7 +435,9 @@ function enviarDocumento() {
   if (fecha > hoyTxt()) { $('errEnvio').textContent = 'La fecha no puede ser futura.'; return; }
   S.enviando = true; $('btnEnviar').disabled = true; $('btnEnviar').textContent = 'Enviando…';
   var paginas = S.fotos.length, datos;
+  $('btnCopiaFotos').hidden = true;
   construirPdf().then(function (pdf) {
+    S.copia = { blob: pdf, nombre: nombreCopia(fecha) };
     progreso(0.7, 'Enviando…');
     return aBase64(pdf);
   }).then(function (b64) {
@@ -443,6 +450,7 @@ function enviarDocumento() {
       guardarPend(datos).then(function () { mostrarPend(); });
       $('barra').hidden = true; $('estado').textContent = '';
       $('errEnvio').textContent = 'No hubo señal. El documento quedó guardado en este teléfono: tocar "Enviar" en el aviso de arriba cuando haya señal.';
+      $('btnCopiaFotos').hidden = false;
       pintarHojas(); return;
     }
     if (!r.ok) {
@@ -460,9 +468,33 @@ function enviarDocumento() {
   });
 }
 
+// Copia para quien escaneó: el mismo nombre que lleva en el Drive.
+function nombreCopia(fecha) {
+  var limpia = function (t) { return String(t).replace(/[\\\/:*?"<>|]/g, ' ').replace(/\s+/g, ' ').trim(); };
+  var n = fecha + ' ' + limpia(S.tipo.n);
+  if (S.tipo.t === 'SI' && S.trabajador) n += ' - ' + limpia(S.trabajador);
+  if (S.tipo.n === 'Otro') n += ' - ' + limpia(S.empresa);
+  return n + '.pdf';
+}
+function descargarCopia() {
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(S.copia.blob); a.download = S.copia.nombre;
+  document.body.appendChild(a); a.click();
+  setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+}
+function guardarCopia() {
+  if (!S.copia) return;
+  var archivo = null;
+  try { archivo = new File([S.copia.blob], S.copia.nombre, { type: 'application/pdf' }); } catch (e) {}
+  if (archivo && navigator.canShare && navigator.canShare({ files: [archivo] })) {
+    // menú del teléfono: iPhone "Guardar en Archivos", Android Drive / Archivos
+    navigator.share({ files: [archivo], title: S.copia.nombre }).catch(function (e) { if (!e || e.name !== 'AbortError') descargarCopia(); });
+  } else descargarCopia();
+}
+
 function nuevoDocumento() {
   S.fotos.forEach(function (f) { URL.revokeObjectURL(f.url); });
-  S.fotos = []; S.tipo = null; S.trabajador = ''; $('errEnvio').textContent = '';
+  S.fotos = []; S.tipo = null; S.trabajador = ''; S.copia = null; $('errEnvio').textContent = ''; $('btnCopiaFotos').hidden = true;
   $('fecha').value = hoyTxt(); pintarListas(); ir('empresa');
 }
 
@@ -504,6 +536,8 @@ $('inCamara').addEventListener('change', function (e) { agregarArchivos(e.target
 $('inGaleria').addEventListener('change', function (e) { agregarArchivos(e.target.files); e.target.value = ''; });
 $('btnEnviar').onclick = enviarDocumento;
 $('btnOtro').onclick = nuevoDocumento;
+$('btnCopia').onclick = guardarCopia;
+$('btnCopiaFotos').onclick = guardarCopia;
 $('btnPend').onclick = reenviarPend;
 $('cierraVisor').onclick = function () { $('visor').hidden = true; };
 $('visor').onclick = function (e) { if (e.target === $('visor')) $('visor').hidden = true; };
