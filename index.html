@@ -54,7 +54,7 @@
   .hojas{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
   .hoja{position:relative;background:var(--panel);border:2px solid var(--linea);border-radius:8px;overflow:hidden}
   .hoja .im{aspect-ratio:3/4;display:grid;place-items:center;overflow:hidden;cursor:zoom-in}
-  .hoja img{max-width:100%;max-height:100%;transition:transform .15s}
+  .hoja img{width:100%;height:100%;object-fit:contain}
   .hoja .n{position:absolute;left:4px;top:4px;background:var(--rojo);border-radius:10px;font-size:13px;font-weight:800;min-width:24px;text-align:center;padding:1px 6px}
   .hoja .bs{display:flex}
   .hoja .bs button{flex:1;background:#2a2625;border:0;border-top:1px solid var(--linea);color:#fff;font-size:18px;padding:9px 0;cursor:pointer}
@@ -74,6 +74,16 @@
   .visor button{position:absolute;top:calc(8px + env(safe-area-inset-top));right:8px;font-size:26px;background:var(--rojo);color:#fff;border:0;border-radius:8px;padding:6px 14px}
   .progreso{height:8px;background:var(--panel);border-radius:4px;overflow:hidden}
   .progreso i{display:block;height:100%;width:0;background:var(--rojo);transition:width .2s}
+  .hoja .aj{display:block;width:100%;background:#2a2625;border:0;border-top:1px solid var(--linea);color:var(--amarillo);font:inherit;font-size:13px;font-weight:700;padding:9px 2px;cursor:pointer}
+  .hoja .aj:disabled{opacity:.35}
+  .modos{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+  .modos button{font:inherit;font-size:15px;font-weight:700;padding:12px 4px;border:2px solid var(--linea);border-radius:10px;background:var(--panel);color:#fff;cursor:pointer;line-height:1.15}
+  .modos button.sel{background:var(--rojo);border-color:var(--rojo)}
+  .editor{position:fixed;inset:0;background:#000;z-index:10;display:flex;flex-direction:column;gap:8px;padding:12px 12px calc(12px + env(safe-area-inset-bottom))}
+  .lienzoBox{flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
+  .lienzoBox canvas{touch-action:none;display:block}
+  .edbtn{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .edbtn .p{font-size:24px;padding:12px}
   [hidden]{display:none!important}
 </style>
 </head>
@@ -140,7 +150,10 @@
       </label>
     </div>
     <div class="hojas" id="hojas"></div>
-    <label class="opcion"><input type="checkbox" id="mejorar" checked><span>Aclarar y dar contraste (recomendado para hojas escritas)</span></label>
+    <div class="campo">Cómo se ve el documento
+      <div class="modos" id="modos"></div>
+    </div>
+    <p class="ayuda">La app busca los bordes de la hoja, la endereza y la deja como escaneada. Si se equivoca, tocar "Ajustar" debajo de la hoja.</p>
     <div class="progreso" id="barra" hidden><i></i></div>
     <p class="ayuda" id="estado"></p>
     <p class="error" id="errEnvio"></p>
@@ -161,6 +174,14 @@
 </main>
 <div class="visor" id="visor" hidden><button id="cierraVisor" aria-label="Cerrar">✕</button><img id="visorImg" alt=""></div>
 
+<div class="editor" id="editor" hidden>
+  <p class="ayuda">Arrastrar los 4 puntos rojos hasta las esquinas de la hoja.</p>
+  <div class="lienzoBox" id="lienzoBox"><canvas id="edCanvas"></canvas></div>
+  <p class="error" id="edError"></p>
+  <div class="edbtn"><button class="s" id="edToda" type="button">Usar toda la foto</button><button class="s" id="edAuto" type="button">Buscar bordes</button></div>
+  <div class="edbtn"><button class="s" id="edCancela" type="button">Cancelar</button><button class="p" id="edListo" type="button">Listo</button></div>
+</div>
+
 <script src="config.js"></script>
 <script>
 (function () {
@@ -168,7 +189,7 @@
 var $ = function (id) { return document.getElementById(id); };
 var LS_CODIGO = 'docs-escaneados-codigo', LS_LISTAS = 'docs-escaneados-listas';
 var SIN_NOMBRE = 'Por confirmar';
-var S = { codigo: '', persona: '', listas: null, empresa: '', tipo: null, trabajador: '', fotos: [], enviando: false };
+var S = { codigo: '', persona: '', listas: null, empresa: '', tipo: null, trabajador: '', fotos: [], enviando: false, modo: 'doc' };
 var nFoto = 0;
 
 // ───────── red ─────────
@@ -293,15 +314,39 @@ function pintarTrab() {
 // ───────── fotos ─────────
 function hoyTxt() { var d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); }
 
+var cola = Promise.resolve();
+function encolar(fn) { cola = cola.then(fn).catch(function () {}); return cola; }
+
 function agregarArchivos(files) {
   var n = 0;
   Array.prototype.forEach.call(files, function (f) {
     if (!/^image\//.test(f.type) && !/\.(jpe?g|png|heic|heif|webp)$/i.test(f.name)) return;
     if (S.fotos.length >= 40) return;
-    S.fotos.push({ id: ++nFoto, file: f, url: URL.createObjectURL(f), rot: 0 }); n++;
+    var foto = { id: ++nFoto, file: f, url: URL.createObjectURL(f), rot: 0, esq: null, chico: null, prev: '', listo: false };
+    S.fotos.push(foto); n++;
+    encolar(function () { return prepararFoto(foto); });
   });
   pintarHojas();
   $('errEnvio').textContent = n ? '' : 'No se pudo leer esa imagen.';
+}
+// Abre la foto una vez, busca los bordes de la hoja y arma la vista previa ya recortada y limpia.
+function prepararFoto(f) {
+  if (S.fotos.indexOf(f) < 0) return;
+  return cargarImg(f.url).then(function (img) {
+    f.chico = lienzoDe(img, 900);
+    try { f.esq = detectarEsquinas(f.chico); } catch (e) { f.esq = null; }
+    f.listo = true; refrescarPrev(f); pintarHojas();
+  }, function () {
+    var i = S.fotos.indexOf(f); if (i >= 0) { URL.revokeObjectURL(f.url); S.fotos.splice(i, 1); }
+    $('errEnvio').textContent = 'No se pudo leer una de las imágenes.'; pintarHojas();
+  });
+}
+function vistaDe(f, lado) {
+  var c = girar(dibujarHoja(f.chico, f.esq, lado), f.rot); limpiar(c, S.modo); return c;
+}
+function refrescarPrev(f) { if (f.chico) f.prev = vistaDe(f, 420).toDataURL('image/jpeg', 0.8); }
+function verGrande(f) {
+  $('visorImg').style.transform = ''; $('visorImg').src = vistaDe(f, 900).toDataURL('image/jpeg', 0.85); $('visor').hidden = false;
 }
 
 function pintarHojas() {
@@ -309,24 +354,35 @@ function pintarHojas() {
   S.fotos.forEach(function (f, i) {
     var d = document.createElement('div'); d.className = 'hoja';
     var im = document.createElement('div'); im.className = 'im';
-    var img = document.createElement('img'); img.src = f.url; img.alt = 'Hoja ' + (i + 1); img.style.transform = 'rotate(' + f.rot + 'deg)';
-    if (f.rot % 180) { img.style.maxWidth = '133%'; img.style.maxHeight = '75%'; }
-    im.appendChild(img); im.onclick = function () { $('visorImg').src = f.url; $('visorImg').style.transform = 'rotate(' + f.rot + 'deg)'; $('visor').hidden = false; };
+    if (f.listo) {
+      var img = document.createElement('img'); img.src = f.prev; img.alt = 'Hoja ' + (i + 1);
+      im.appendChild(img); im.onclick = function () { verGrande(f); };
+    } else { im.textContent = 'Preparando…'; im.style.color = 'var(--gris)'; im.style.fontSize = '13px'; im.style.cursor = 'default'; }
     var n = document.createElement('span'); n.className = 'n'; n.textContent = i + 1;
+    var aj = boton(f.esq ? '✂ Recortada · ajustar' : '✂ Foto completa · ajustar', 'aj', function () { abrirEditor(f); }); aj.disabled = !f.listo;
     var bs = document.createElement('div'); bs.className = 'bs';
     var izq = boton('‹', '', function () { mover(i, -1); }); izq.disabled = i === 0; izq.setAttribute('aria-label', 'Mover antes');
-    var rot = boton('⟳', '', function () { f.rot = (f.rot + 90) % 360; pintarHojas(); }); rot.setAttribute('aria-label', 'Girar');
+    var rot = boton('⟳', '', function () { f.rot = (f.rot + 90) % 360; refrescarPrev(f); pintarHojas(); }); rot.setAttribute('aria-label', 'Girar'); rot.disabled = !f.listo;
     var der = boton('›', '', function () { mover(i, 1); }); der.disabled = i === S.fotos.length - 1; der.setAttribute('aria-label', 'Mover después');
     var x = boton('✕', 'x', function () { URL.revokeObjectURL(f.url); S.fotos.splice(i, 1); pintarHojas(); }); x.setAttribute('aria-label', 'Quitar');
     [izq, rot, der, x].forEach(function (b) { bs.appendChild(b); });
-    d.appendChild(im); d.appendChild(n); d.appendChild(bs); box.appendChild(d);
+    d.appendChild(im); d.appendChild(n); d.appendChild(aj); d.appendChild(bs); box.appendChild(d);
   });
-  var k = S.fotos.length;
+  var k = S.fotos.length, listas = S.fotos.every(function (f) { return f.listo; });
   $('txtCamara').textContent = k ? 'Tomar otra hoja' : 'Tomar foto';
-  $('btnEnviar').disabled = !k || S.enviando;
+  $('btnEnviar').disabled = !k || S.enviando || !listas;
   $('btnEnviar').textContent = k ? 'Enviar documento (' + k + (k === 1 ? ' hoja)' : ' hojas)') : 'Enviar documento';
 }
 function mover(i, d) { var j = i + d; if (j < 0 || j >= S.fotos.length) return; var t = S.fotos[i]; S.fotos[i] = S.fotos[j]; S.fotos[j] = t; pintarHojas(); }
+
+function pintarModos() {
+  var box = $('modos'); box.innerHTML = '';
+  [['doc', 'Documento'], ['bn', 'Blanco y negro'], ['orig', 'Sin mejorar']].forEach(function (m) {
+    box.appendChild(boton(m[1], m[0] === S.modo ? 'sel' : '', function () {
+      S.modo = m[0]; S.fotos.forEach(refrescarPrev); pintarModos(); pintarHojas();
+    }));
+  });
+}
 
 // ───────── armar el PDF ─────────
 function cargarImg(url) {
@@ -341,29 +397,230 @@ function leerBuffer(blob) {
   if (blob.arrayBuffer) return blob.arrayBuffer();
   return new Promise(function (ok, no) { var r = new FileReader(); r.onload = function () { ok(r.result); }; r.onerror = no; r.readAsArrayBuffer(blob); });
 }
-function aclarar(x, w, h) {
-  var im = x.getImageData(0, 0, w, h), d = im.data, hist = new Uint32Array(256), i, l;
-  for (i = 0; i < d.length; i += 4) hist[((d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000) | 0]++;
-  var total = w * h, acc = 0, lo = 0, hi = 255;
-  for (l = 0; l < 256; l++) { acc += hist[l]; if (acc >= total * 0.01) { lo = l; break; } }
-  acc = 0;
-  for (l = 255; l >= 0; l--) { acc += hist[l]; if (acc >= total * 0.25) { hi = l; break; } }
-  if (hi - lo < 60) return; // foto muy pareja: no tocar
-  if (hi < lo + 90) hi = Math.min(255, lo + 90);
-  var lut = new Uint8ClampedArray(256), k = 255 / (hi - lo);
-  for (l = 0; l < 256; l++) lut[l] = (l - lo) * k;
-  for (i = 0; i < d.length; i += 4) { d[i] = lut[d[i]]; d[i + 1] = lut[d[i + 1]]; d[i + 2] = lut[d[i + 2]]; }
+// ───────── escáner: encontrar la hoja, enderezarla y limpiarla ─────────
+function lienzoDe(img, maxLado) {
+  var w = img.naturalWidth, h = img.naturalHeight, k = Math.min(1, maxLado / Math.max(w, h));
+  var c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); return c;
+}
+function girar(c, grados) {
+  grados = grados % 360; if (!grados) return c;
+  var cambia = grados === 90 || grados === 270, r = document.createElement('canvas');
+  r.width = cambia ? c.height : c.width; r.height = cambia ? c.width : c.height;
+  var x = r.getContext('2d'); x.translate(r.width / 2, r.height / 2); x.rotate(grados * Math.PI / 180); x.drawImage(c, -c.width / 2, -c.height / 2);
+  return r;
+}
+// desenfoque de caja (rápido): r = radio, veces = pasadas
+function desenfocar(g, w, h, r, veces) {
+  var a = new Float32Array(g), b = new Float32Array(g.length);
+  function linea(src, dst, ini, paso, largo) {
+    var s = 0, c = 0, i;
+    for (i = 0; i <= Math.min(r, largo - 1); i++) { s += src[ini + i * paso]; c++; }
+    for (i = 0; i < largo; i++) {
+      dst[ini + i * paso] = s / c;
+      var mas = i + r + 1, menos = i - r;
+      if (mas < largo) { s += src[ini + mas * paso]; c++; }
+      if (menos >= 0) { s -= src[ini + menos * paso]; c--; }
+    }
+  }
+  for (var v = 0; v < veces; v++) {
+    var y, x;
+    for (y = 0; y < h; y++) linea(a, b, y * w, 1, w);
+    for (x = 0; x < w; x++) linea(b, a, x, w, h);
+  }
+  return a;
+}
+function maximo(g, w, h, r) {
+  var a = new Float32Array(g.length), b = new Float32Array(g.length), x, y, k, m, t;
+  for (y = 0; y < h; y++) for (x = 0; x < w; x++) { m = 0; for (k = Math.max(0, x - r); k <= Math.min(w - 1, x + r); k++) { t = g[y * w + k]; if (t > m) m = t; } a[y * w + x] = m; }
+  for (x = 0; x < w; x++) for (y = 0; y < h; y++) { m = 0; for (k = Math.max(0, y - r); k <= Math.min(h - 1, y + r); k++) { t = a[k * w + x]; if (t > m) m = t; } b[y * w + x] = m; }
+  return b;
+}
+
+// Componente conectado más grande de una máscara; devuelve su área y las 4 puntas (arriba-izq, arriba-der, abajo-der, abajo-izq).
+function mayorComponente(m, w, h) {
+  var n = w * h, vis = new Uint8Array(n), pila = new Int32Array(n), mejor = null, i;
+  for (i = 0; i < n; i++) {
+    if (!m[i] || vis[i]) continue;
+    var sp = 0, cnt = 0, tl = i, br = i, tr = i, bl = i, smin = 1e9, smax = -1e9, tmax = -1e9, tmin = 1e9;
+    pila[sp++] = i; vis[i] = 1;
+    while (sp) {
+      var p = pila[--sp], x = p % w, y = (p - x) / w, s = x + y, t = x - y; cnt++;
+      if (s < smin) { smin = s; tl = p; } if (s > smax) { smax = s; br = p; }
+      if (t > tmax) { tmax = t; tr = p; } if (t < tmin) { tmin = t; bl = p; }
+      if (x > 0 && m[p - 1] && !vis[p - 1]) { vis[p - 1] = 1; pila[sp++] = p - 1; }
+      if (x < w - 1 && m[p + 1] && !vis[p + 1]) { vis[p + 1] = 1; pila[sp++] = p + 1; }
+      if (y > 0 && m[p - w] && !vis[p - w]) { vis[p - w] = 1; pila[sp++] = p - w; }
+      if (y < h - 1 && m[p + w] && !vis[p + w]) { vis[p + w] = 1; pila[sp++] = p + w; }
+    }
+    if (!mejor || cnt > mejor.n) {
+      var pt = function (q, dx, dy) { var x0 = q % w; return [x0 + dx, (q - x0) / w + dy]; };
+      mejor = { n: cnt, q: [pt(tl, 0, 0), pt(tr, 1, 0), pt(br, 1, 1), pt(bl, 0, 1)] };
+    }
+  }
+  return mejor;
+}
+function areaQuad(q) {
+  var a = 0; for (var i = 0; i < 4; i++) { var p = q[i], s = q[(i + 1) % 4]; a += p[0] * s[1] - s[0] * p[1]; } return Math.abs(a) / 2;
+}
+// Busca la hoja (zona grande y uniforme, más clara o más oscura que el fondo). Devuelve 4 esquinas [x,y] entre 0 y 1, o null.
+function detectarEsquinas(src) {
+  var c = document.createElement('canvas'), k = Math.min(1, 360 / Math.max(src.width, src.height));
+  c.width = Math.max(8, Math.round(src.width * k)); c.height = Math.max(8, Math.round(src.height * k));
+  c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+  var w = c.width, h = c.height, n = w * h, d = c.getContext('2d').getImageData(0, 0, w, h).data, g = new Float32Array(n), i;
+  for (i = 0; i < n; i++) g[i] = (d[4 * i] * 299 + d[4 * i + 1] * 587 + d[4 * i + 2] * 114) / 1000;
+  g = desenfocar(g, w, h, 3, 2);
+  var hist = new Uint32Array(256), sum = 0, sB = 0, wB = 0, max = -1, umbral = 128;
+  for (i = 0; i < n; i++) hist[g[i] | 0]++;
+  for (i = 0; i < 256; i++) sum += i * hist[i];
+  for (i = 0; i < 256; i++) {
+    wB += hist[i]; if (!wB) continue; var wF = n - wB; if (!wF) break;
+    sB += i * hist[i]; var mB = sB / wB, mF = (sum - sB) / wF, v = wB * wF * (mB - mF) * (mB - mF);
+    if (v > max) { max = v; umbral = i; }
+  }
+  var elegida = null;
+  [true, false].forEach(function (claro) {
+    var m = new Uint8Array(n), j; for (j = 0; j < n; j++) m[j] = ((g[j] > umbral) === claro) ? 1 : 0;
+    var r = mayorComponente(m, w, h); if (!r) return;
+    var area = areaQuad(r.q), fr = area / n, relleno = r.n / Math.max(1, area);
+    if (fr < 0.22 || fr > 0.97 || relleno < 0.78) return;
+    if (!elegida || relleno * fr > elegida.puntos) elegida = { q: r.q, puntos: relleno * fr };
+  });
+  if (!elegida) return null;
+  return elegida.q.map(function (p) { return [Math.min(1, Math.max(0, p[0] / w)), Math.min(1, Math.max(0, p[1] / h))]; });
+}
+
+// Transformación de un cuadrado (u,v) a un cuadrilátero cualquiera (perspectiva).
+function homografia(q) {
+  var x0 = q[0][0], y0 = q[0][1], x1 = q[1][0], y1 = q[1][1], x2 = q[2][0], y2 = q[2][1], x3 = q[3][0], y3 = q[3][1];
+  var dx1 = x1 - x2, dx2 = x3 - x2, sx = x0 - x1 + x2 - x3, dy1 = y1 - y2, dy2 = y3 - y2, sy = y0 - y1 + y2 - y3;
+  var den = dx1 * dy2 - dx2 * dy1, g = 0, h = 0;
+  if ((Math.abs(sx) > 1e-9 || Math.abs(sy) > 1e-9) && Math.abs(den) > 1e-9) { g = (sx * dy2 - dx2 * sy) / den; h = (dx1 * sy - sx * dy1) / den; }
+  return { a: x1 - x0 + g * x1, b: x3 - x0 + h * x3, c: x0, d: y1 - y0 + g * y1, e: y3 - y0 + h * y3, f: y0, g: g, h: h };
+}
+function dist(a, b) { return Math.sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1])); }
+// Recorta y endereza: saca la zona marcada por las 4 esquinas y la deja como una hoja derecha. Sin esquinas = foto completa.
+function dibujarHoja(src, esq, lado) {
+  var sw = src.width, sh = src.height, c = document.createElement('canvas'), x = c.getContext('2d');
+  if (!esq) {
+    var k0 = Math.min(1, lado / Math.max(sw, sh)); c.width = Math.max(1, Math.round(sw * k0)); c.height = Math.max(1, Math.round(sh * k0));
+    x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(src, 0, 0, c.width, c.height); return c;
+  }
+  var q = esq.map(function (p) { return [p[0] * sw, p[1] * sh]; });
+  var ao = (dist(q[0], q[1]) + dist(q[3], q[2])) / 2, al = (dist(q[0], q[3]) + dist(q[1], q[2])) / 2;
+  var k = Math.min(1, lado / Math.max(ao, al, 1)), ow = Math.max(16, Math.round(ao * k)), oh = Math.max(16, Math.round(al * k));
+  c.width = ow; c.height = oh;
+  var sd = src.getContext('2d').getImageData(0, 0, sw, sh).data, im = x.createImageData(ow, oh), od = im.data, H = homografia(q);
+  for (var Y = 0; Y < oh; Y++) {
+    var v = (Y + 0.5) / oh;
+    for (var X = 0; X < ow; X++) {
+      var u = (X + 0.5) / ow, z = H.g * u + H.h * v + 1;
+      var px = (H.a * u + H.b * v + H.c) / z - 0.5, py = (H.d * u + H.e * v + H.f) / z - 0.5;
+      var xa = Math.floor(px), ya = Math.floor(py), fx = px - xa, fy = py - ya, xb = xa + 1, yb = ya + 1;
+      if (xa < 0) xa = 0; else if (xa > sw - 1) xa = sw - 1;
+      if (xb < 0) xb = 0; else if (xb > sw - 1) xb = sw - 1;
+      if (ya < 0) ya = 0; else if (ya > sh - 1) ya = sh - 1;
+      if (yb < 0) yb = 0; else if (yb > sh - 1) yb = sh - 1;
+      var p00 = (ya * sw + xa) * 4, p10 = (ya * sw + xb) * 4, p01 = (yb * sw + xa) * 4, p11 = (yb * sw + xb) * 4, o = (Y * ow + X) * 4;
+      var w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy), w01 = (1 - fx) * fy, w11 = fx * fy;
+      od[o] = sd[p00] * w00 + sd[p10] * w10 + sd[p01] * w01 + sd[p11] * w11;
+      od[o + 1] = sd[p00 + 1] * w00 + sd[p10 + 1] * w10 + sd[p01 + 1] * w01 + sd[p11 + 1] * w11;
+      od[o + 2] = sd[p00 + 2] * w00 + sd[p10 + 2] * w10 + sd[p01 + 2] * w01 + sd[p11 + 2] * w11;
+      od[o + 3] = 255;
+    }
+  }
+  x.putImageData(im, 0, 0); return c;
+}
+
+// Ajusta una superficie suave (cuadrática) a la luz del papel, ignorando lo oscuro (letras, logos, sellos).
+function superficie(mx, sw, sh) {
+  var n = sw * sh, wgt = new Uint8Array(n), fit = new Float32Array(n), i, X, Y, a, b, it;
+  for (i = 0; i < n; i++) wgt[i] = 1;
+  function fi(X, Y) { var x = (2 * X + 1) / sw - 1, y = (2 * Y + 1) / sh - 1; return [1, x, y, x * x, x * y, y * y]; }
+  for (it = 0; it < 6; it++) {
+    var A = [], B = [0, 0, 0, 0, 0, 0], cnt = 0;
+    for (a = 0; a < 6; a++) A.push([0, 0, 0, 0, 0, 0]);
+    for (Y = 0; Y < sh; Y++) for (X = 0; X < sw; X++) {
+      i = Y * sw + X; if (!wgt[i]) continue; cnt++;
+      var p = fi(X, Y);
+      for (a = 0; a < 6; a++) { B[a] += p[a] * mx[i]; for (b = 0; b < 6; b++) A[a][b] += p[a] * p[b]; }
+    }
+    if (cnt < n * 0.15) break;
+    // eliminación gaussiana
+    var M = A.map(function (f, r) { return f.concat([B[r]]); }), ok = true, r, c, k;
+    for (c = 0; c < 6 && ok; c++) {
+      var piv = c; for (r = c + 1; r < 6; r++) if (Math.abs(M[r][c]) > Math.abs(M[piv][c])) piv = r;
+      if (Math.abs(M[piv][c]) < 1e-9) { ok = false; break; }
+      var tmp = M[c]; M[c] = M[piv]; M[piv] = tmp;
+      for (r = c + 1; r < 6; r++) { var q = M[r][c] / M[c][c]; for (k = c; k < 7; k++) M[r][k] -= q * M[c][k]; }
+    }
+    if (!ok) break;
+    var co = [0, 0, 0, 0, 0, 0];
+    for (r = 5; r >= 0; r--) { var sm = M[r][6]; for (k = r + 1; k < 6; k++) sm -= M[r][k] * co[k]; co[r] = sm / M[r][r]; }
+    for (Y = 0; Y < sh; Y++) for (X = 0; X < sw; X++) {
+      var pp = fi(X, Y); i = Y * sw + X;
+      fit[i] = co[0] + co[1] * pp[1] + co[2] * pp[2] + co[3] * pp[3] + co[4] * pp[4] + co[5] * pp[5];
+      wgt[i] = (mx[i] - fit[i] > -0.06 * Math.max(fit[i], 1)) ? 1 : 0;
+    }
+  }
+  if (!fit[0] && !fit[n - 1]) return desenfocar(mx, sw, sh, 3, 2); // no se pudo ajustar: usar el fondo tal cual
+  return fit;
+}
+
+// Aspecto de escáner: parejo el fondo (quita sombras y el amarillo del papel), papel blanco y letras bien negras.
+function limpiar(c, modo) {
+  if (modo === 'orig') return;
+  var w = c.width, h = c.height, x = c.getContext('2d'), im = x.getImageData(0, 0, w, h), d = im.data, i, X, Y;
+  var k = Math.max(2, Math.round(Math.max(w, h) / 160)), sw = Math.ceil(w / k), sh = Math.ceil(h / k);
+  var mx = new Float32Array(sw * sh), cx0 = new Int32Array(w), cx1 = new Int32Array(w), cfx = new Float32Array(w);
+  for (X = 0; X < w; X++) {
+    var gx = (X + 0.5) / k - 0.5, a = Math.floor(gx); cfx[X] = gx - a;
+    cx0[X] = Math.min(sw - 1, Math.max(0, a)); cx1[X] = Math.min(sw - 1, Math.max(0, a + 1));
+  }
+  for (Y = 0; Y < h; Y++) {
+    var fil = ((Y / k) | 0) * sw, o = Y * w * 4;
+    for (X = 0; X < w; X++) {
+      var q = o + X * 4, gg = (d[q] * 299 + d[q + 1] * 587 + d[q + 2] * 114) / 1000, idx = fil + ((X / k) | 0);
+      if (gg > mx[idx]) mx[idx] = gg;
+    }
+  }
+  mx = superficie(maximo(mx, sw, sh, 2), sw, sh);
+  var gm = 0; for (i = 0; i < mx.length; i++) if (mx[i] > gm) gm = mx[i];
+  var piso = Math.max(40, gm * 0.45);
+  var hist = new Uint32Array(256), n = 0;
+  for (Y = 0; Y < h; Y++) {
+    var gy = (Y + 0.5) / k - 0.5, ya = Math.floor(gy), fy = gy - ya, y0 = Math.min(sh - 1, Math.max(0, ya)) * sw, y1 = Math.min(sh - 1, Math.max(0, ya + 1)) * sw, o2 = Y * w * 4;
+    for (X = 0; X < w; X++) {
+      var fx = cfx[X], bg = (1 - fy) * ((1 - fx) * mx[y0 + cx0[X]] + fx * mx[y0 + cx1[X]]) + fy * ((1 - fx) * mx[y1 + cx0[X]] + fx * mx[y1 + cx1[X]]);
+      if (bg < piso) bg = piso;
+      var f = 255 / bg, p = o2 + X * 4;
+      d[p] = d[p] * f; d[p + 1] = d[p + 1] * f; d[p + 2] = d[p + 2] * f;
+      if (((X + Y) & 3) === 0) { hist[((d[p] * 299 + d[p + 1] * 587 + d[p + 2] * 114) / 1000) | 0]++; n++; }
+    }
+  }
+  var acc = 0, lo = 0, l;
+  for (l = 0; l < 256; l++) { acc += hist[l]; if (acc >= n * 0.01) { lo = l; break; } }
+  if (lo > 100) lo = 100;
+  var lut = new Uint8ClampedArray(256), hi = modo === 'bn' ? 215 : 235;
+  for (l = 0; l < 256; l++) lut[l] = (l - lo) * 255 / (hi - lo);
+  if (modo === 'bn') {
+    for (i = 0; i < d.length; i += 4) {
+      var t = ((d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000 - lo) / (hi - lo); t = t < 0 ? 0 : t > 1 ? 1 : t;
+      d[i] = d[i + 1] = d[i + 2] = 255 * t * t * (3 - 2 * t);
+    }
+  } else {
+    for (i = 0; i < d.length; i += 4) { d[i] = lut[d[i]]; d[i + 1] = lut[d[i + 1]]; d[i + 2] = lut[d[i + 2]]; }
+  }
   x.putImageData(im, 0, 0);
 }
-function hojaAJpeg(f, lado, calidad, mejorar) {
+
+function hojaAJpeg(f, lado, calidad, modo) {
   return cargarImg(f.url).then(function (img) {
-    var w = img.naturalWidth, h = img.naturalHeight, k = Math.min(1, lado / Math.max(w, h));
-    var cw = Math.max(1, Math.round(w * k)), ch = Math.max(1, Math.round(h * k)), giro = f.rot % 360, cambia = giro === 90 || giro === 270;
-    var c = document.createElement('canvas'); c.width = cambia ? ch : cw; c.height = cambia ? cw : ch;
-    var x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
-    x.translate(c.width / 2, c.height / 2); x.rotate(giro * Math.PI / 180); x.drawImage(img, -cw / 2, -ch / 2, cw, ch);
-    x.setTransform(1, 0, 0, 1, 0, 0);
-    if (mejorar) aclarar(x, c.width, c.height);
+    var src = lienzoDe(img, 3200);
+    var c = girar(dibujarHoja(src, f.esq, lado), f.rot);
+    src.width = src.height = 1;
+    limpiar(c, modo);
     return new Promise(function (ok, no) {
       c.toBlob(function (b) {
         if (!b) return no(new Error('No se pudo preparar una hoja.'));
@@ -372,6 +629,78 @@ function hojaAJpeg(f, lado, calidad, mejorar) {
     });
   });
 }
+
+// ───────── ajustar las esquinas a mano ─────────
+var ED = null, MARGEN = 22;
+function abrirEditor(f) {
+  if (!f.chico) return;
+  ED = { f: f, p: f.esq ? f.esq.map(function (p) { return p.slice(); }) : [[0.04, 0.04], [0.96, 0.04], [0.96, 0.96], [0.04, 0.96]], drag: -1, dx: 0, dy: 0 };
+  $('editor').hidden = false; $('edError').textContent = '';
+  requestAnimationFrame(function () { medirEditor(); dibujarEditor(); });
+}
+function medirEditor() {
+  var box = $('lienzoBox'), f = ED.f, iw = f.chico.width, ih = f.chico.height, cv = $('edCanvas');
+  var s = Math.min((box.clientWidth - 2 * MARGEN) / iw, (box.clientHeight - 2 * MARGEN) / ih);
+  ED.cw = Math.max(50, Math.floor(iw * s)); ED.ch = Math.max(50, Math.floor(ih * s)); ED.dpr = window.devicePixelRatio || 1;
+  var W = ED.cw + 2 * MARGEN, H = ED.ch + 2 * MARGEN;
+  cv.style.width = W + 'px'; cv.style.height = H + 'px'; cv.width = Math.round(W * ED.dpr); cv.height = Math.round(H * ED.dpr);
+}
+function dibujarEditor() {
+  if (!ED) return;
+  var cv = $('edCanvas'), x = cv.getContext('2d'), M = MARGEN, cw = ED.cw, ch = ED.ch;
+  x.setTransform(ED.dpr, 0, 0, ED.dpr, 0, 0); x.clearRect(0, 0, cw + 2 * M, ch + 2 * M);
+  x.drawImage(ED.f.chico, M, M, cw, ch);
+  var P = ED.p.map(function (p) { return [M + p[0] * cw, M + p[1] * ch]; });
+  x.beginPath(); x.rect(M, M, cw, ch); x.moveTo(P[0][0], P[0][1]); for (var i = 1; i < 4; i++) x.lineTo(P[i][0], P[i][1]); x.closePath();
+  x.fillStyle = 'rgba(0,0,0,.55)'; x.fill('evenodd');
+  x.beginPath(); x.moveTo(P[0][0], P[0][1]); for (i = 1; i < 4; i++) x.lineTo(P[i][0], P[i][1]); x.closePath();
+  x.strokeStyle = '#ffc400'; x.lineWidth = 3; x.stroke();
+  P.forEach(function (p) { x.beginPath(); x.arc(p[0], p[1], 15, 0, Math.PI * 2); x.fillStyle = 'rgba(215,38,61,.85)'; x.fill(); x.lineWidth = 3; x.strokeStyle = '#fff'; x.stroke(); });
+}
+function esConvexa(p, w, h) {
+  var pos = 0, neg = 0;
+  for (var i = 0; i < 4; i++) {
+    var a = p[i], b = p[(i + 1) % 4], c = p[(i + 2) % 4];
+    var cr = ((b[0] - a[0]) * w) * ((c[1] - b[1]) * h) - ((b[1] - a[1]) * h) * ((c[0] - b[0]) * w);
+    if (cr > 0) pos++; else if (cr < 0) neg++;
+  }
+  return (pos === 4 || neg === 4) && areaQuad(p.map(function (q) { return [q[0] * w, q[1] * h]; })) > 0.05 * w * h;
+}
+function cerrarEditor() { ED = null; $('editor').hidden = true; }
+function iniciarEditor() {
+  var cv = $('edCanvas');
+  function punto(e) { var r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+  cv.addEventListener('pointerdown', function (e) {
+    if (!ED) return; var pt = punto(e), best = -1, bd = 1e9;
+    ED.p.forEach(function (p, i) { var d = Math.hypot(MARGEN + p[0] * ED.cw - pt[0], MARGEN + p[1] * ED.ch - pt[1]); if (d < bd) { bd = d; best = i; } });
+    if (bd > 70) return;
+    ED.drag = best; ED.dx = MARGEN + ED.p[best][0] * ED.cw - pt[0]; ED.dy = MARGEN + ED.p[best][1] * ED.ch - pt[1];
+    try { cv.setPointerCapture(e.pointerId); } catch (x) {}
+    e.preventDefault();
+  });
+  cv.addEventListener('pointermove', function (e) {
+    if (!ED || ED.drag < 0) return; var pt = punto(e);
+    ED.p[ED.drag] = [Math.min(1, Math.max(0, (pt[0] + ED.dx - MARGEN) / ED.cw)), Math.min(1, Math.max(0, (pt[1] + ED.dy - MARGEN) / ED.ch))];
+    $('edError').textContent = ''; dibujarEditor(); e.preventDefault();
+  });
+  function suelta() { if (ED) ED.drag = -1; }
+  cv.addEventListener('pointerup', suelta); cv.addEventListener('pointercancel', suelta);
+  $('edToda').onclick = function () { ED.p = [[0, 0], [1, 0], [1, 1], [0, 1]]; $('edError').textContent = ''; dibujarEditor(); };
+  $('edAuto').onclick = function () {
+    var r = null; try { r = detectarEsquinas(ED.f.chico); } catch (e) {}
+    if (r) { ED.p = r; $('edError').textContent = ''; } else $('edError').textContent = 'No encontré los bordes sola. Mover las 4 esquinas a mano.';
+    dibujarEditor();
+  };
+  $('edCancela').onclick = cerrarEditor;
+  $('edListo').onclick = function () {
+    var f = ED.f, p = ED.p;
+    if (!esConvexa(p, f.chico.width, f.chico.height)) { $('edError').textContent = 'Las esquinas quedaron cruzadas o muy juntas. Mover alguna.'; return; }
+    var completa = p[0][0] < .003 && p[0][1] < .003 && p[1][0] > .997 && p[1][1] < .003 && p[2][0] > .997 && p[2][1] > .997 && p[3][0] < .003 && p[3][1] > .997;
+    f.esq = completa ? null : p; refrescarPrev(f); cerrarEditor(); pintarHojas();
+  };
+  window.addEventListener('resize', function () { if (ED) { medirEditor(); dibujarEditor(); } });
+}
+
 // PDF mínimo: una hoja por foto (JPEG incrustado), tamaño proporcional al lado largo de una A4.
 function armarPdf(paginas) {
   var enc = new TextEncoder(), partes = [], largo = 0, offs = [];
@@ -410,13 +739,13 @@ function progreso(p, txt) { $('barra').hidden = false; $('barra').firstElementCh
 
 // Prueba tamaños cada vez más chicos hasta que el PDF pese menos del tope.
 function construirPdf() {
-  var ajustes = [[1800, 0.78], [1500, 0.66], [1200, 0.55]], mejorar = $('mejorar').checked, TOPE = 8.5 * 1024 * 1024;
+  var ajustes = [[1800, 0.78], [1500, 0.66], [1200, 0.55]], modo = S.modo, TOPE = 8.5 * 1024 * 1024;
   function intento(a) {
     var hechas = [];
     return S.fotos.reduce(function (p, f, i) {
       return p.then(function () {
         progreso((i / S.fotos.length) * 0.6, 'Preparando hoja ' + (i + 1) + ' de ' + S.fotos.length + '…');
-        return hojaAJpeg(f, ajustes[a][0], ajustes[a][1], mejorar).then(function (j) { hechas.push(j); });
+        return hojaAJpeg(f, ajustes[a][0], ajustes[a][1], modo).then(function (j) { hechas.push(j); });
       });
     }, Promise.resolve()).then(function () {
       var pdf = armarPdf(hechas);
@@ -534,6 +863,7 @@ $('btnSalir').onclick = function () { if (confirm('¿Salir de este teléfono? Ha
 $('buscaTrab').addEventListener('input', pintarTrab);
 $('inCamara').addEventListener('change', function (e) { agregarArchivos(e.target.files); e.target.value = ''; });
 $('inGaleria').addEventListener('change', function (e) { agregarArchivos(e.target.files); e.target.value = ''; });
+pintarModos(); iniciarEditor();
 $('btnEnviar').onclick = enviarDocumento;
 $('btnOtro').onclick = nuevoDocumento;
 $('btnCopia').onclick = guardarCopia;
