@@ -118,6 +118,8 @@
   <section class="grande" id="v-tipo" hidden>
     <div class="chips" id="chips2"></div>
     <h1>¿Qué <em>documento</em> es?</h1>
+    <input type="text" id="buscaTipo" placeholder="Buscar: derecho, acta, descargos…" autocomplete="off" spellcheck="false" enterkeyhint="go">
+    <p class="ayuda" id="ayudaTipo"></p>
     <div class="grid" id="listaTipos"></div>
   </section>
 
@@ -137,6 +139,10 @@
     <label class="campo">Fecha del documento
       <input type="date" id="fecha">
     </label>
+    <label class="campo">Nombre del archivo (se puede cambiar)
+      <input type="text" id="nombreArchivo" maxlength="120" autocomplete="off" spellcheck="false">
+    </label>
+    <p class="ayuda" id="ayudaNombre"></p>
     <div class="fotos-btn">
       <label class="foto-b">
         <svg viewBox="0 0 24 24"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.5"/></svg>
@@ -263,9 +269,9 @@ var PASOS = ['codigo', 'empresa', 'tipo', 'trabajador', 'fotos', 'listo'];
 function ir(p) {
   PASOS.forEach(function (x) { $('v-' + x).hidden = x !== p; });
   window.scrollTo(0, 0);
-  if (p === 'tipo') chips('chips2', ['empresa']);
+  if (p === 'tipo') { chips('chips2', ['empresa']); $('buscaTipo').value = ''; pintarTipos(); }
   if (p === 'trabajador') { chips('chips3', ['empresa', 'tipo']); $('buscaTrab').value = ''; pintarTrab(); }
-  if (p === 'fotos') { chips('chips4', ['empresa', 'tipo', 'trabajador']); pintarHojas(); }
+  if (p === 'fotos') { chips('chips4', ['empresa', 'tipo', 'trabajador']); sugerirNombre(true); pintarHojas(); }
   $('btnSalir').hidden = !S.codigo;
   $('quien').textContent = S.persona ? 'Sesión: ' + S.persona : 'Sintralimenticia';
 }
@@ -291,13 +297,40 @@ function pintarListas() {
   S.listas.empresas.forEach(function (e) {
     le.appendChild(boton(e, 'op gr' + (e === S.empresa ? ' sel' : ''), function () { S.empresa = e; ir('tipo'); }));
   });
-  var lt = $('listaTipos'); lt.innerHTML = '';
-  S.listas.tipos.forEach(function (t) {
-    lt.appendChild(boton(t.n, 'op' + (S.tipo && t.n === S.tipo.n ? ' sel' : ''), function () {
-      S.tipo = t; if (t.t !== 'SI') S.trabajador = '';
-      ir(t.t === 'SI' ? 'trabajador' : 'fotos');
-    }));
+  pintarTipos();
+}
+// Sin tildes ni mayúsculas, para que "peticion" encuentre "Derecho de petición".
+function sinTildes(s) { return String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); }
+function escogerTipo(t) {
+  S.tipo = t; if (t.t !== 'SI') S.trabajador = '';
+  ir(t.t === 'SI' ? 'trabajador' : 'fotos');
+}
+function tiposFiltrados() {
+  var q = sinTildes($('buscaTipo').value).trim();
+  if (!q) return S.listas.tipos;
+  var palabras = q.split(/\s+/);
+  return S.listas.tipos.filter(function (t) {
+    var n = sinTildes(t.n);
+    return palabras.every(function (p) { return n.indexOf(p) >= 0; });
   });
+}
+function pintarTipos() {
+  var lt = $('listaTipos'); lt.innerHTML = '';
+  var res = tiposFiltrados();
+  $('ayudaTipo').textContent = res.length ? '' : 'Ninguno se llama así. Probar con otra palabra, o escribir "otro".';
+  res.forEach(function (t) {
+    lt.appendChild(boton(t.n, 'op' + (S.tipo && t.n === S.tipo.n ? ' sel' : ''), function () { escogerTipo(t); }));
+  });
+}
+
+// Nombre sugerido del archivo (el mismo que armaba la app antes). Se puede editar; si la persona ya lo cambió, no se pisa.
+function sugerirNombre(forzar) {
+  var c = $('nombreArchivo');
+  if (!S.tipo) return;
+  if (forzar || !c.dataset.editado) {
+    c.value = nombreCopia($('fecha').value || hoyTxt()).replace(/\.pdf$/, ''); c.dataset.editado = '';
+  }
+  $('ayudaNombre').textContent = 'Así se va a llamar en el Drive. Se puede agregar un detalle, por ejemplo "dominicales".';
 }
 
 function pintarTrab() {
@@ -739,7 +772,8 @@ function progreso(p, txt) { $('barra').hidden = false; $('barra').firstElementCh
 
 // Prueba tamaños cada vez más chicos hasta que el PDF pese menos del tope.
 function construirPdf() {
-  var ajustes = [[1800, 0.78], [1500, 0.66], [1200, 0.55]], modo = S.modo, TOPE = 8.5 * 1024 * 1024;
+  // Antes: 1800 px y calidad .78 (unos 150 ppp). Ahora arranca en 2480 px (~210 ppp, lo normal para documentos).
+  var ajustes = [[2480, 0.85], [2100, 0.78], [1800, 0.70], [1500, 0.62], [1200, 0.55]], modo = S.modo, TOPE = 8.5 * 1024 * 1024;
   function intento(a) {
     var hechas = [];
     return S.fotos.reduce(function (p, f, i) {
@@ -764,13 +798,15 @@ function enviarDocumento() {
   if (fecha > hoyTxt()) { $('errEnvio').textContent = 'La fecha no puede ser futura.'; return; }
   S.enviando = true; $('btnEnviar').disabled = true; $('btnEnviar').textContent = 'Enviando…';
   var paginas = S.fotos.length, datos;
+  var nombrePropio = $('nombreArchivo').value.replace(/[\\\/:*?"<>|]/g, ' ').replace(/\.pdf\s*$/i, '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  if (!nombrePropio) nombrePropio = nombreCopia(fecha).replace(/\.pdf$/, '');
   $('btnCopiaFotos').hidden = true;
   construirPdf().then(function (pdf) {
-    S.copia = { blob: pdf, nombre: nombreCopia(fecha) };
+    S.copia = { blob: pdf, nombre: nombrePropio + '.pdf' };
     progreso(0.7, 'Enviando…');
     return aBase64(pdf);
   }).then(function (b64) {
-    datos = { accion: 'subir', codigo: S.codigo, id: nuevoId(), empresa: S.empresa, tipo: S.tipo.n, trabajador: S.trabajador, fecha: fecha, paginas: paginas, pdf: b64 };
+    datos = { accion: 'subir', codigo: S.codigo, id: nuevoId(), empresa: S.empresa, tipo: S.tipo.n, trabajador: S.trabajador, fecha: fecha, nombre: nombrePropio, paginas: paginas, pdf: b64 };
     return enviar(datos, 90000, function (n) { progreso(0.8, 'La señal falló. Reintentando (' + n + ')…'); })
       .then(function (r) { return r; }, function () { return { sinRed: true }; });
   }).then(function (r) {
@@ -861,6 +897,14 @@ $('btnEntrar').onclick = function () { entrar($('codigo').value); };
 $('codigo').addEventListener('keydown', function (e) { if (e.key === 'Enter') entrar($('codigo').value); });
 $('btnSalir').onclick = function () { if (confirm('¿Salir de este teléfono? Habrá que escribir el código otra vez.')) cerrarSesion(); };
 $('buscaTrab').addEventListener('input', pintarTrab);
+$('buscaTipo').addEventListener('input', pintarTipos);
+$('buscaTipo').addEventListener('keydown', function (e) {
+  if (e.key !== 'Enter') return;
+  e.preventDefault();
+  var r = tiposFiltrados(); if (r.length === 1) escogerTipo(r[0]);
+});
+$('nombreArchivo').addEventListener('input', function () { $('nombreArchivo').dataset.editado = '1'; });
+$('fecha').addEventListener('change', function () { sugerirNombre(false); });
 $('inCamara').addEventListener('change', function (e) { agregarArchivos(e.target.files); e.target.value = ''; });
 $('inGaleria').addEventListener('change', function (e) { agregarArchivos(e.target.files); e.target.value = ''; });
 pintarModos(); iniciarEditor();
