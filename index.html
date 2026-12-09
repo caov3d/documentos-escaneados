@@ -496,6 +496,118 @@ function mayorComponente(m, w, h) {
 function areaQuad(q) {
   var a = 0; for (var i = 0; i < 4; i++) { var p = q[i], s = q[(i + 1) % 4]; a += p[0] * s[1] - s[0] * p[1]; } return Math.abs(a) / 2;
 }
+// Afina las 4 esquinas con las rectas de borde reales de la hoja (Hough por orientación del degradé + ajuste de recta).
+// Sirve cuando la hoja está pegada a otra (hoja grapada y doblada hacia atrás, un libro...): la mancha clara incluye lo que sobra,
+// pero el borde de la hoja es una recta continua. Una raya impresa dentro de la hoja NO llega a ser continua en todo el largo.
+// g0 = gris (Float32Array w*h), q0 = 4 esquinas en píxeles [[x,y]...] (arriba-izq, arriba-der, abajo-der, abajo-izq).
+// Devuelve 4 esquinas nuevas en píxeles, o null si no hay confianza (se queda la detección original).
+function refinarLados(g0, w, h, q0) {
+  var n = w * h, g = desenfocar(g0, w, h, 1, 2), mag = new Float32Array(n), i, x, y;
+  var hist = new Uint32Array(1024), cuenta = 0, PX = [], PY = [], PA = [];
+  var ang = new Uint8Array(n);
+  for (y = 1; y < h - 1; y++) for (x = 1; x < w - 1; x++) {
+    i = y * w + x;
+    var gx = (g[i - w + 1] + 2 * g[i + 1] + g[i + w + 1]) - (g[i - w - 1] + 2 * g[i - 1] + g[i + w - 1]);
+    var gy = (g[i + w - 1] + 2 * g[i + w] + g[i + w + 1]) - (g[i - w - 1] + 2 * g[i - w] + g[i - w + 1]);
+    var m = Math.sqrt(gx * gx + gy * gy); mag[i] = m;
+    var a = Math.atan2(gy, gx) * 180 / Math.PI; if (a < 0) a += 180; if (a >= 180) a -= 180; ang[i] = Math.round(a) % 180;
+    hist[Math.min(1023, (m / 2) | 0)]++; cuenta++;
+  }
+  var acum = 0, corte = 0; // los bordes más fuertes (7 %), con un mínimo para no tomar ruido
+  for (i = 1023; i >= 0; i--) { acum += hist[i]; if (acum >= cuenta * 0.07) { corte = i * 2; break; } }
+  corte = Math.max(corte, 24);
+  var R = Math.ceil(Math.sqrt(w * w + h * h)) + 2, W2 = 2 * R, acc = new Float32Array(180 * W2);
+  var cs = [], sn = []; for (i = 0; i < 180; i++) { cs.push(Math.cos(i * Math.PI / 180)); sn.push(Math.sin(i * Math.PI / 180)); }
+  for (y = 1; y < h - 1; y++) for (x = 1; x < w - 1; x++) {
+    i = y * w + x; if (mag[i] <= corte) continue;
+    var t = ang[i]; PX.push(x); PY.push(y); PA.push(t);
+    var r = Math.round(x * cs[t] + y * sn[t]) + R;
+    for (var dt = -1; dt <= 1; dt++) acc[((t + dt + 180) % 180) * W2 + r]++;
+  }
+  var lado = Math.max(w, h), lineas = [];
+  for (var s = 0; s < 4; s++) {
+    var p = q0[s], q = q0[(s + 1) % 4], dx = q[0] - p[0], dy = q[1] - p[1], L = Math.sqrt(dx * dx + dy * dy);
+    if (L < 8) return null;
+    var a0 = Math.atan2(dx / L, -dy / L) * 180 / Math.PI; if (a0 < 0) a0 += 180; if (a0 >= 180) a0 -= 180;
+    var mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2, cand = [], ven = Math.round(0.12 * lado);
+    for (var tt = 0; tt < 180; tt++) {
+      var dd = Math.abs(tt - a0); dd = Math.min(dd, 180 - dd); if (dd > 22) continue;
+      var r0 = Math.round(mx * cs[tt] + my * sn[tt]);
+      for (var rr = r0 - ven; rr <= r0 + ven; rr++) {
+        var v = acc[tt * W2 + rr + R - 1] + acc[tt * W2 + rr + R] + acc[tt * W2 + rr + R + 1];
+        if (v >= L * 0.08) cand.push({ v: v, t: tt, r: rr });
+      }
+    }
+    cand.sort(function (a, b) { return b.v - a.v; });
+    var elegidos = [];
+    for (i = 0; i < cand.length && elegidos.length < 8; i++) { // los 8 picos más fuertes que no sean repetidos
+      var ok = true;
+      for (var j = 0; j < elegidos.length; j++) {
+        var dta = Math.abs(cand[i].t - elegidos[j].t); dta = Math.min(dta, 180 - dta);
+        if (dta <= 4 && Math.abs(cand[i].r - elegidos[j].r) <= 8) { ok = false; break; }
+      }
+      if (ok) elegidos.push(cand[i]);
+    }
+    var mejor = null;
+    for (i = 0; i < elegidos.length; i++) {
+      var fin = afinarLinea(elegidos[i], PX, PY, PA, cs, sn);
+      var cob = cobertura(fin, PX, PY, PA, p, q);
+      var puntaje = fin.k * cob * cob;
+      if (!mejor || puntaje > mejor.puntaje) mejor = { c: fin.c, s: fin.s, r: fin.r, k: fin.k, cob: cob, puntaje: puntaje };
+    }
+    // el borde de una hoja es continuo: pide que casi todo el largo del lado tenga borde pegado a la recta
+    if (!mejor || mejor.cob < 0.5 || mejor.k < L * 0.3) return null;
+    lineas.push(mejor);
+  }
+  var Q = [];
+  for (s = 0; s < 4; s++) {
+    var l1 = lineas[(s + 3) % 4], l2 = lineas[s], det = l1.c * l2.s - l2.c * l1.s;
+    if (Math.abs(det) < 0.2) return null;
+    Q.push([(l1.r * l2.s - l2.r * l1.s) / det, (l1.c * l2.r - l2.c * l1.r) / det]);
+  }
+  var area0 = areaQuad(q0), area1 = areaQuad(Q);
+  if (area1 < 0.3 * area0 || area1 > 1.15 * area0) return null;
+  for (s = 0; s < 4; s++) { if (Q[s][0] < -0.04 * w || Q[s][0] > 1.04 * w || Q[s][1] < -0.04 * h || Q[s][1] > 1.04 * h) return null; }
+  for (s = 0; s < 4; s++) { // convexo
+    var A = Q[s], B = Q[(s + 1) % 4], C = Q[(s + 2) % 4];
+    if ((B[0] - A[0]) * (C[1] - B[1]) - (B[1] - A[1]) * (C[0] - B[0]) <= 0) return null;
+  }
+  return Q;
+}
+// Recta por mínimos cuadrados con los puntos de borde pegados a la candidata (3 pasadas, cada vez más estrecha).
+function afinarLinea(l, PX, PY, PA, cs, sn) {
+  var c = cs[l.t], s = sn[l.t], r = l.r, pasada, i, ultimo = 0;
+  for (pasada = 0; pasada < 3; pasada++) {
+    var sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0, k = 0, tol = pasada === 0 ? 3.5 : 2.5;
+    var ta = Math.atan2(s, c) * 180 / Math.PI; if (ta < 0) ta += 180;
+    for (i = 0; i < PX.length; i++) {
+      var d = PX[i] * c + PY[i] * s - r; if (d > tol || d < -tol) continue;
+      var da = Math.abs(PA[i] - ta); da = Math.min(da, 180 - da); if (da > 12) continue;
+      sx += PX[i]; sy += PY[i]; sxx += PX[i] * PX[i]; syy += PY[i] * PY[i]; sxy += PX[i] * PY[i]; k++;
+    }
+    ultimo = k; if (k < 12) break;
+    var mx = sx / k, my = sy / k, cxx = sxx / k - mx * mx, cyy = syy / k - my * my, cxy = sxy / k - mx * my;
+    var th = 0.5 * Math.atan2(2 * cxy, cxx - cyy), nc = -Math.sin(th), ns = Math.cos(th);
+    if (nc * c + ns * s < 0) { nc = -nc; ns = -ns; }
+    c = nc; s = ns; r = mx * c + my * s;
+  }
+  return { c: c, s: s, r: r, k: ultimo };
+}
+// Qué fracción del lado (p→q) tiene borde pegado a la recta, midiendo en tramos de 8 px a lo largo de la recta.
+function cobertura(l, PX, PY, PA, p, q) {
+  var tx = -l.s, ty = l.c; // dirección de la recta
+  var t0 = p[0] * tx + p[1] * ty, t1 = q[0] * tx + q[1] * ty, lo = Math.min(t0, t1), hi = Math.max(t0, t1);
+  var nb = Math.max(1, Math.ceil((hi - lo) / 8)), marca = new Uint8Array(nb), i, ta = Math.atan2(l.s, l.c) * 180 / Math.PI; if (ta < 0) ta += 180;
+  for (i = 0; i < PX.length; i++) {
+    var d = PX[i] * l.c + PY[i] * l.s - l.r; if (d > 3 || d < -3) continue;
+    var da = Math.abs(PA[i] - ta); da = Math.min(da, 180 - da); if (da > 14) continue;
+    var tpos = PX[i] * tx + PY[i] * ty - lo; if (tpos < 0 || tpos >= nb * 8) continue;
+    marca[(tpos / 8) | 0] = 1;
+  }
+  var m = 0; for (i = 0; i < nb; i++) m += marca[i];
+  return m / nb;
+}
+
 // Busca la hoja (zona grande y uniforme, más clara o más oscura que el fondo). Devuelve 4 esquinas [x,y] entre 0 y 1, o null.
 function detectarEsquinas(src) {
   var c = document.createElement('canvas'), k = Math.min(1, 360 / Math.max(src.width, src.height));
@@ -521,7 +633,18 @@ function detectarEsquinas(src) {
     if (!elegida || relleno * fr > elegida.puntos) elegida = { q: r.q, puntos: relleno * fr };
   });
   if (!elegida) return null;
-  return elegida.q.map(function (p) { return [Math.min(1, Math.max(0, p[0] / w)), Math.min(1, Math.max(0, p[1] / h))]; });
+  var fr0 = elegida.q.map(function (p) { return [Math.min(1, Math.max(0, p[0] / w)), Math.min(1, Math.max(0, p[1] / h))]; });
+  // Afinado con los bordes reales de la hoja (para hojas grapadas/dobladas pegadas a otra). Si no hay confianza, queda la detección de arriba.
+  try {
+    var k2 = Math.min(1, 640 / Math.max(src.width, src.height)), c2 = document.createElement('canvas');
+    c2.width = Math.max(8, Math.round(src.width * k2)); c2.height = Math.max(8, Math.round(src.height * k2));
+    c2.getContext('2d').drawImage(src, 0, 0, c2.width, c2.height);
+    var w2 = c2.width, h2 = c2.height, d2 = c2.getContext('2d').getImageData(0, 0, w2, h2).data, g2 = new Float32Array(w2 * h2), j;
+    for (j = 0; j < w2 * h2; j++) g2[j] = (d2[4 * j] * 299 + d2[4 * j + 1] * 587 + d2[4 * j + 2] * 114) / 1000;
+    var Q = refinarLados(g2, w2, h2, fr0.map(function (p) { return [p[0] * w2, p[1] * h2]; }));
+    if (Q) return Q.map(function (p) { return [Math.min(1, Math.max(0, p[0] / w2)), Math.min(1, Math.max(0, p[1] / h2))]; });
+  } catch (e) {}
+  return fr0;
 }
 
 // Transformación de un cuadrado (u,v) a un cuadrilátero cualquiera (perspectiva).
