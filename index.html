@@ -84,6 +84,14 @@
   .lienzoBox canvas{touch-action:none;display:block}
   .edbtn{display:grid;grid-template-columns:1fr 1fr;gap:8px}
   .edbtn .p{font-size:24px;padding:12px}
+  .pdf-b{display:flex;align-items:center;gap:12px;background:var(--panel);border:2px dashed var(--amarillo);border-radius:10px;padding:14px;font-weight:800;font-size:17px;cursor:pointer;min-height:64px}
+  .pdf-b svg{width:30px;height:30px;flex:none;fill:none;stroke:var(--amarillo);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  .pdf-b small{display:block;font-weight:400;font-size:13px;color:var(--gris)}
+  .pdf-b input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+  .pdfok{display:flex;gap:12px;align-items:center;background:var(--panel);border:2px solid var(--verde);border-radius:10px;padding:14px;word-break:break-word}
+  .pdfok svg{width:34px;height:34px;flex:none;fill:none;stroke:var(--verde);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  .pdfok .tx{flex:1;font-weight:700;font-size:16px}.pdfok .tx small{display:block;font-weight:400;color:var(--gris);font-size:13px}
+  .pdfok button{flex:none;background:none;border:2px solid var(--linea);color:var(--amarillo);font:inherit;font-weight:700;border-radius:8px;padding:8px 12px;cursor:pointer}
   [hidden]{display:none!important}
 </style>
 </head>
@@ -143,6 +151,20 @@
       <input type="text" id="nombreArchivo" maxlength="120" autocomplete="off" spellcheck="false">
     </label>
     <p class="ayuda" id="ayudaNombre"></p>
+    <div id="zonaPdf">
+      <label class="pdf-b" id="lblPdf">
+        <svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>
+        <span>Ya tengo el documento completo (PDF)<small>Por ejemplo, el que llegó por correo. Se envía tal cual, sin escanear.</small></span>
+        <input type="file" accept="application/pdf,.pdf" id="inPdf">
+      </label>
+      <div class="pdfok" id="pdfOk" hidden>
+        <svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>
+        <div class="tx"><span id="pdfNom"></span><small id="pdfInfo"></small></div>
+        <button type="button" id="pdfQuitar">Quitar</button>
+      </div>
+    </div>
+    <p class="ayuda" id="oFotos">O escanear con el celular, hoja por hoja:</p>
+    <div id="zonaFotos">
     <div class="fotos-btn">
       <label class="foto-b">
         <svg viewBox="0 0 24 24"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.5"/></svg>
@@ -151,7 +173,7 @@
       </label>
       <label class="foto-b">
         <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-8 9"/></svg>
-        <span>Elegir de la galería</span>
+        <span>Elegir varias de la galería</span>
         <input type="file" accept="image/*" multiple id="inGaleria">
       </label>
     </div>
@@ -159,7 +181,8 @@
     <div class="campo">Cómo se ve el documento
       <div class="modos" id="modos"></div>
     </div>
-    <p class="ayuda">La app busca los bordes de la hoja, la endereza y la deja como escaneada. Si se equivoca, tocar "Ajustar" debajo de la hoja.</p>
+    <p class="ayuda">En la galería se pueden marcar varias fotos a la vez: la app busca los bordes de cada hoja, la endereza y la deja como escaneada. Si se equivoca, tocar "Ajustar" debajo de la hoja.</p>
+    </div>
     <div class="progreso" id="barra" hidden><i></i></div>
     <p class="ayuda" id="estado"></p>
     <p class="error" id="errEnvio"></p>
@@ -195,7 +218,8 @@
 var $ = function (id) { return document.getElementById(id); };
 var LS_CODIGO = 'docs-escaneados-codigo', LS_LISTAS = 'docs-escaneados-listas';
 var SIN_NOMBRE = 'Por confirmar';
-var S = { codigo: '', persona: '', listas: null, empresa: '', tipo: null, trabajador: '', fotos: [], enviando: false, modo: 'doc' };
+var S = { codigo: '', persona: '', listas: null, empresa: '', tipo: null, trabajador: '', fotos: [], pdf: null, enviando: false, modo: 'doc' };
+var MAX_PDF = 20 * 1024 * 1024, MAX_HOJAS = 40;
 var nFoto = 0;
 
 // ───────── red ─────────
@@ -351,17 +375,43 @@ var cola = Promise.resolve();
 function encolar(fn) { cola = cola.then(fn).catch(function () {}); return cola; }
 
 function agregarArchivos(files) {
-  var n = 0;
+  var n = 0, sobran = 0;
+  if (S.pdf) quitarPdf();
   Array.prototype.forEach.call(files, function (f) {
     if (!/^image\//.test(f.type) && !/\.(jpe?g|png|heic|heif|webp)$/i.test(f.name)) return;
-    if (S.fotos.length >= 40) return;
+    if (S.fotos.length >= MAX_HOJAS) { sobran++; return; }
     var foto = { id: ++nFoto, file: f, url: URL.createObjectURL(f), rot: 0, esq: null, chico: null, prev: '', listo: false };
     S.fotos.push(foto); n++;
     encolar(function () { return prepararFoto(foto); });
   });
   pintarHojas();
-  $('errEnvio').textContent = n ? '' : 'No se pudo leer esa imagen.';
+  $('errEnvio').textContent = sobran ? 'Caben ' + MAX_HOJAS + ' hojas por documento. Sobraron ' + sobran + ': enviarlas en otro documento.' : (n ? '' : 'No se pudo leer esa imagen.');
 }
+
+// ───────── documento completo (PDF que ya existe) ─────────
+function mb(b) { return b < 1048576 ? Math.max(1, Math.round(b / 1024)) + ' KB' : (b / 1048576).toFixed(1).replace('.', ',') + ' MB'; }
+function leerPdf(file) {
+  $('errEnvio').textContent = '';
+  if (!file) return;
+  if (file.size > MAX_PDF) { $('errEnvio').textContent = 'Ese PDF pesa ' + mb(file.size) + ' y el máximo es ' + mb(MAX_PDF) + '. Dividirlo en dos partes.'; return; }
+  if (S.fotos.length && !confirm('Ya hay hojas escaneadas. Si se adjunta este PDF, se quitan esas hojas. ¿Seguir?')) return;
+  leerBuffer(file).then(function (buf) {
+    var cab = new Uint8Array(buf.slice(0, 1024)), txt = '';
+    for (var i = 0; i < cab.length; i++) txt += String.fromCharCode(cab[i]);
+    if (txt.indexOf('%PDF') !== 0) { $('errEnvio').textContent = 'Ese archivo no es un PDF. Solo se pueden adjuntar PDF.'; return; }
+    S.fotos.forEach(function (f) { URL.revokeObjectURL(f.url); }); S.fotos = [];
+    S.pdf = { file: file, nombre: file.name, size: file.size, hojas: contarHojasPdf(new Uint8Array(buf)) };
+    pintarHojas();
+  }, function () { $('errEnvio').textContent = 'No se pudo abrir ese archivo.'; });
+}
+// Cuenta las hojas buscando "/Type /Page" en el PDF. Si el PDF las guarda comprimidas no las ve: devuelve 0 (= no se sabe).
+function contarHojasPdf(bytes) {
+  var t = '', paso = 1 << 16;
+  for (var i = 0; i < bytes.length; i += paso) t += String.fromCharCode.apply(null, bytes.subarray(i, Math.min(bytes.length, i + paso)));
+  var m = t.match(/\/Type\s*\/Page(?![A-Za-z])/g);
+  return m && m.length <= 1000 ? m.length : 0;
+}
+function quitarPdf() { S.pdf = null; $('inPdf').value = ''; pintarHojas(); }
 // Abre la foto una vez, busca los bordes de la hoja y arma la vista previa ya recortada y limpia.
 function prepararFoto(f) {
   if (S.fotos.indexOf(f) < 0) return;
@@ -401,10 +451,14 @@ function pintarHojas() {
     [izq, rot, der, x].forEach(function (b) { bs.appendChild(b); });
     d.appendChild(im); d.appendChild(n); d.appendChild(aj); d.appendChild(bs); box.appendChild(d);
   });
-  var k = S.fotos.length, listas = S.fotos.every(function (f) { return f.listo; });
+  var k = S.fotos.length, listas = S.fotos.every(function (f) { return f.listo; }), hechas = S.fotos.filter(function (f) { return f.listo; }).length;
+  var hayPdf = !!S.pdf;
+  $('zonaFotos').hidden = hayPdf; $('oFotos').hidden = hayPdf || k > 0; $('lblPdf').hidden = hayPdf || k > 0; $('pdfOk').hidden = !hayPdf;
+  if (hayPdf) { $('pdfNom').textContent = S.pdf.nombre; $('pdfInfo').textContent = mb(S.pdf.size) + (S.pdf.hojas ? ' · ' + S.pdf.hojas + (S.pdf.hojas === 1 ? ' hoja' : ' hojas') : '') + ' · se envía tal cual'; }
   $('txtCamara').textContent = k ? 'Tomar otra hoja' : 'Tomar foto';
-  $('btnEnviar').disabled = !k || S.enviando || !listas;
-  $('btnEnviar').textContent = k ? 'Enviar documento (' + k + (k === 1 ? ' hoja)' : ' hojas)') : 'Enviar documento';
+  if (!S.enviando) $('estado').textContent = (!listas && k) ? 'Preparando hojas: ' + hechas + ' de ' + k + '…' : '';
+  $('btnEnviar').disabled = (!k && !hayPdf) || S.enviando || !listas;
+  $('btnEnviar').textContent = hayPdf ? 'Enviar el PDF' : (k ? 'Enviar documento (' + k + (k === 1 ? ' hoja)' : ' hojas)') : 'Enviar documento');
 }
 function mover(i, d) { var j = i + d; if (j < 0 || j >= S.fotos.length) return; var t = S.fotos[i]; S.fotos[i] = S.fotos[j]; S.fotos[j] = t; pintarHojas(); }
 
@@ -914,22 +968,22 @@ function construirPdf() {
 }
 
 function enviarDocumento() {
-  if (S.enviando || !S.fotos.length) return;
+  if (S.enviando || (!S.fotos.length && !S.pdf)) return;
   var fecha = $('fecha').value;
   $('errEnvio').textContent = '';
   if (!fecha) { $('errEnvio').textContent = 'Falta la fecha del documento.'; return; }
   if (fecha > hoyTxt()) { $('errEnvio').textContent = 'La fecha no puede ser futura.'; return; }
   S.enviando = true; $('btnEnviar').disabled = true; $('btnEnviar').textContent = 'Enviando…';
-  var paginas = S.fotos.length, datos;
+  var paginas = S.pdf ? S.pdf.hojas : S.fotos.length, datos, esPdf = !!S.pdf;
   var nombrePropio = $('nombreArchivo').value.replace(/[\\\/:*?"<>|]/g, ' ').replace(/\.pdf\s*$/i, '').replace(/\s+/g, ' ').trim().slice(0, 120);
   if (!nombrePropio) nombrePropio = nombreCopia(fecha).replace(/\.pdf$/, '');
   $('btnCopiaFotos').hidden = true;
-  construirPdf().then(function (pdf) {
+  (esPdf ? Promise.resolve(S.pdf.file) : construirPdf()).then(function (pdf) {
     S.copia = { blob: pdf, nombre: nombrePropio + '.pdf' };
     progreso(0.7, 'Enviando…');
     return aBase64(pdf);
   }).then(function (b64) {
-    datos = { accion: 'subir', codigo: S.codigo, id: nuevoId(), empresa: S.empresa, tipo: S.tipo.n, trabajador: S.trabajador, fecha: fecha, nombre: nombrePropio, paginas: paginas, pdf: b64 };
+    datos = { accion: 'subir', codigo: S.codigo, id: nuevoId(), empresa: S.empresa, tipo: S.tipo.n, trabajador: S.trabajador, fecha: fecha, nombre: nombrePropio, paginas: paginas, origen: esPdf ? 'pdf' : 'fotos', pdf: b64 };
     return enviar(datos, 90000, function (n) { progreso(0.8, 'La señal falló. Reintentando (' + n + ')…'); })
       .then(function (r) { return r; }, function () { return { sinRed: true }; });
   }).then(function (r) {
@@ -982,7 +1036,7 @@ function guardarCopia() {
 
 function nuevoDocumento() {
   S.fotos.forEach(function (f) { URL.revokeObjectURL(f.url); });
-  S.fotos = []; S.tipo = null; S.trabajador = ''; S.copia = null; $('errEnvio').textContent = ''; $('btnCopiaFotos').hidden = true;
+  S.fotos = []; S.pdf = null; $('inPdf').value = ''; S.tipo = null; S.trabajador = ''; S.copia = null; $('errEnvio').textContent = ''; $('btnCopiaFotos').hidden = true;
   $('fecha').value = hoyTxt(); pintarListas(); ir('empresa');
 }
 
@@ -1030,6 +1084,8 @@ $('nombreArchivo').addEventListener('input', function () { $('nombreArchivo').da
 $('fecha').addEventListener('change', function () { sugerirNombre(false); });
 $('inCamara').addEventListener('change', function (e) { agregarArchivos(e.target.files); e.target.value = ''; });
 $('inGaleria').addEventListener('change', function (e) { agregarArchivos(e.target.files); e.target.value = ''; });
+$('inPdf').addEventListener('change', function (e) { var f = e.target.files && e.target.files[0]; leerPdf(f); e.target.value = ''; });
+$('pdfQuitar').onclick = quitarPdf;
 pintarModos(); iniciarEditor();
 $('btnEnviar').onclick = enviarDocumento;
 $('btnOtro').onclick = nuevoDocumento;
